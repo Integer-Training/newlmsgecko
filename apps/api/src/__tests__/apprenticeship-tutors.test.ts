@@ -178,6 +178,15 @@ describe('named tutors (portfolio)', () => {
     expect(createTutorAllocation).not.toHaveBeenCalled();
   });
 
+  it('add: an inactive tutor (createTutorAllocation 400) is rejected, only 409 (already named) is swallowed', async () => {
+    vi.mocked(createTutorAllocation).mockRejectedValueOnce(
+      new AppError('The selected tutor is not active', 'VALIDATION_ERROR' as never, 400)
+    );
+    expect(await status(addNamedTutor(admin, ENR, TUT))).toBe(400);
+    vi.mocked(createTutorAllocation).mockRejectedValueOnce(new AppError('exists', 'CONFLICT' as never, 409));
+    await expect(addNamedTutor(admin, ENR, TUT)).resolves.toBeDefined();
+  });
+
   it('remove deletes that pair; a tutor who is not named gets 404', async () => {
     expect(await status(removeNamedTutor(admin, ENR, TUT))).toBe(404);
     vi.mocked(q.getAllocationIdForPair).mockResolvedValueOnce('alloc-9');

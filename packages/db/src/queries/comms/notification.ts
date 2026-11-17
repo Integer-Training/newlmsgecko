@@ -1,6 +1,6 @@
 import * as schema from '@db/schema';
 
-import { and, db, desc, eq, gte, inArray, isNull, ne, sql, type DbOrTxClient } from '@db/drizzle';
+import { and, db, desc, eq, gte, inArray, isNull, ne, notExists, or, sql, type DbOrTxClient } from '@db/drizzle';
 
 // PearlLMS Phase 6 — in-app notification centre queries (docs/COMMS-MODEL.md §4-5). The centre is strictly
 // SELF-scoped: every read/mutation is filtered by user_id at the query layer; there is no cross-user path.
@@ -205,4 +205,131 @@ export async function getLessonLinkTargets(
     .from(schema.lesson)
     .where(inArray(schema.lesson.id, lessonIds));
   return new Map(rows.map((r) => [r.id, { courseId: r.courseId as string, title: r.title ?? null }]));
+}
+
+/**
+ * After a tutor loses learners (switch / move): clear THAT tutor's unread bell items about them. Two kinds:
+ *  - `message.received` whose entity is the tutor↔learner thread;
+ *  - `submission.created` (entity = lesson) for lessons where one of those learners has a submission AND no
+ *    learner still allocated to the tutor has a latest version awaiting marking there (so a lesson that is
+ *    still waiting on the tutor's remaining learners keeps its alert). Call AFTER the allocations moved.
+ * Self-scoped by user_id (the tutor). Returns the number of rows marked read.
+ */
+export async function markTutorNotificationsReadForLearners(
+  tutorId: string,
+  learnerIds: string[],
+  client: DbOrTxClient = db
+): Promise<number> {
+  if (learnerIds.length === 0) return 0;
+  const n = schema.notification;
+  let marked = 0;
+
+  const threadIds = client
+    .select({ id: schema.messageThread.id })
+    .from(schema.messageThread)
+    .where(and(eq(schema.messageThread.tutorId, tutorId), inArray(schema.messageThread.learnerId, learnerIds)));
+  const msgRows = await client
+    .update(n)
+    .set({ readAt: sql`now()` })
+    .where(and(eq(n.userId, tutorId), eq(n.type, 'message.received'), isNull(n.readAt), inArray(n.entityId, threadIds)))
+    .returning({ id: n.id });
+  marked += msgRows.length;
+
+  const cs = schema.courseworkSubmission;
+  const lessonRows = await client
+    .selectDistinct({ lessonId: cs.lessonId })
+    .from(cs)
+    .where(inArray(cs.learnerId, learnerIds));
+  const lessonIds = lessonRows.map((r) => r.lessonId);
+  if (lessonIds.length > 0) {
+    // Lessons where a learner the tutor STILL has has an unmarked latest version — those alerts stay.
+    const stillWaiting = await client
+      .selectDistinct({ lessonId: cs.lessonId })
+      .from(cs)
+      .innerJoin(
+        schema.tutorAllocation,
+        and(eq(schema.tutorAllocation.learnerId, cs.learnerId), eq(schema.tutorAllocation.tutorId, tutorId))
+      )
+      .where(
+        and(
+          inArray(cs.lessonId, lessonIds),
+          sql`${cs.version} = (select max(s2.version) from coursework_submission s2 where s2.learner_id = ${cs.learnerId} and s2.lesson_id = ${cs.lessonId})`,
+          notExists(
+            client
+              .select({ one: sql`1` })
+              .from(schema.courseworkResult)
+              .where(eq(schema.courseworkResult.submissionId, cs.id))
+          )
+        )
+      );
+    const keep = new Set(stillWaiting.map((r) => r.lessonId));
+    const clearIds = lessonIds.filter((id) => !keep.has(id));
+    if (clearIds.length > 0) {
+      const subRows = await client
+        .update(n)
+        .set({ readAt: sql`now()` })
+        .where(
+          and(
+            eq(n.userId, tutorId),
+            eq(n.type, 'submission.created'),
+            eq(n.entityType, 'lesson'),
+            isNull(n.readAt),
+            inArray(n.entityId, clearIds)
+          )
+        )
+        .returning({ id: n.id });
+      marked += subRows.length;
+    }
+  }
+  return marked;
+}
+
+/**
+ * Gecko addition (Pearl port, P6). In Gecko the allocated tutor is also the apprentice's NAMED tutor, who gets the
+ * `appr.*` alerts. After a switch / move, clear the OLD tutor's unread `appr.*` rows about the moved learners
+ * (evidence, enrolment, task and review entities) so they do not keep alerts for apprentices they can no longer open.
+ * Programme tutors receive no alerts, so nothing to preserve. Self-scoped by user_id; returns rows marked read.
+ */
+export async function markTutorApprNotificationsReadForLearners(
+  tutorId: string,
+  learnerIds: string[],
+  client: DbOrTxClient = db
+): Promise<number> {
+  if (learnerIds.length === 0) return 0;
+  const n = schema.notification;
+  const evidenceIds = client
+    .select({ id: schema.apprEvidence.id })
+    .from(schema.apprEvidence)
+    .where(inArray(schema.apprEvidence.learnerId, learnerIds));
+  const enrolmentIds = client
+    .select({ id: schema.apprEnrolment.id })
+    .from(schema.apprEnrolment)
+    .where(inArray(schema.apprEnrolment.learnerId, learnerIds));
+  const taskIds = client
+    .select({ id: schema.apprTask.id })
+    .from(schema.apprTask)
+    .where(inArray(schema.apprTask.learnerId, learnerIds));
+  const reviewIds = client
+    .select({ id: schema.apprReview.id })
+    .from(schema.apprReview)
+    .innerJoin(schema.apprEnrolment, eq(schema.apprEnrolment.id, schema.apprReview.enrolmentId))
+    .where(inArray(schema.apprEnrolment.learnerId, learnerIds));
+  const rows = await client
+    .update(n)
+    .set({ readAt: sql`now()` })
+    .where(
+      and(
+        eq(n.userId, tutorId),
+        isNull(n.readAt),
+        sql`${n.type} like 'appr.%'`,
+        or(
+          and(eq(n.entityType, 'appr_evidence'), inArray(n.entityId, evidenceIds)),
+          and(eq(n.entityType, 'appr_enrolment'), inArray(n.entityId, enrolmentIds)),
+          and(eq(n.entityType, 'appr_task'), inArray(n.entityId, taskIds)),
+          and(eq(n.entityType, 'appr_review'), inArray(n.entityId, reviewIds))
+        )
+      )
+    )
+    .returning({ id: n.id });
+  return rows.length;
 }
