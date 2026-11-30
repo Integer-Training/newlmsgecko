@@ -51,6 +51,7 @@
   let pdfTask: any = null;
 
   function destroyPdf() {
+    teardownPages();
     const t = pdfTask;
     pdfTask = null;
     try {
@@ -113,27 +114,179 @@
       return;
     }
     host.replaceChildren();
-    const width = Math.max(240, host.clientWidth - 16);
-    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    fitWidth = Math.max(240, host.clientWidth - 16);
     pageInfo = `${doc.numPages} page${doc.numPages === 1 ? '' : 's'}`;
+    // Pages are drawn lazily: every page gets a correctly sized placeholder (page 1's size until that page is
+    // fetched) and only placeholders near the visible area get a canvas. Off-screen canvases are freed again.
+    const first = await doc.getPage(1);
+    if (token !== loadToken || !host || pdfTask !== task) return;
+    const base = first.getViewport({ scale: 1 });
+    pdfDoc = doc;
+    renderGen += 1;
+    const created: PageSlot[] = [];
     for (let n = 1; n <= doc.numPages; n++) {
-      const page = await doc.getPage(n);
-      if (token !== loadToken || !host || pdfTask !== task) return;
+      const el = document.createElement('div');
+      el.className = 'mx-auto mb-3 block max-w-none overflow-hidden bg-white shadow';
+      el.setAttribute('role', 'img');
+      el.setAttribute('aria-label', `Page ${n} of ${doc.numPages}`);
+      const slot: PageSlot = {
+        n,
+        el,
+        w: base.width,
+        h: base.height,
+        visible: n === 1,
+        renderedGen: -1,
+        pendingGen: -1,
+        task: null,
+        canvas: null
+      };
+      sizeSlot(slot);
+      host.appendChild(el);
+      created.push(slot);
+    }
+    slots = created;
+    observer = new IntersectionObserver(onPagesIntersect, { root: scroller, rootMargin: '50% 0px' });
+    for (const s of slots) observer.observe(s.el);
+    await renderSlot(slots[0]!);
+    if (token === loadToken) status = 'ready';
+  }
+
+  // ── Lazy page rendering ──────────────────────────────────────────────────────────────────────────────────────
+  // iOS Safari blanks any canvas over ~16.7 MP; staying well under keeps zoomed pages visible and memory bounded.
+  const MAX_CANVAS_PIXELS = 12_000_000;
+  type PageSlot = {
+    n: number;
+    el: HTMLDivElement;
+    /** Page size at scale 1 (PDF points). */
+    w: number;
+    h: number;
+    visible: boolean;
+    renderedGen: number;
+    pendingGen: number;
+    task: any;
+    canvas: HTMLCanvasElement | null;
+  };
+  let pdfDoc: any = null;
+  let observer: IntersectionObserver | null = null;
+  let slots: PageSlot[] = [];
+  /** Bumped on every zoom / new document: a canvas drawn for an older generation is stale. */
+  let renderGen = 0;
+  let fitWidth = 0;
+  let scroller = $state<HTMLDivElement | null>(null);
+
+  function sizeSlot(s: PageSlot) {
+    const cssW = fitWidth * zoom;
+    s.el.style.width = `${cssW}px`;
+    s.el.style.height = `${(cssW * s.h) / s.w}px`;
+  }
+
+  function freeCanvas(s: PageSlot) {
+    if (s.canvas) {
+      // Zeroing the size releases the backing store immediately (Safari keeps detached canvases alive otherwise).
+      s.canvas.width = 0;
+      s.canvas.height = 0;
+      s.canvas.remove();
+      s.canvas = null;
+    }
+    s.renderedGen = -1;
+  }
+
+  function cancelSlot(s: PageSlot) {
+    try {
+      s.task?.cancel();
+    } catch {
+      /* already finished */
+    }
+    s.task = null;
+  }
+
+  function teardownPages() {
+    observer?.disconnect();
+    observer = null;
+    for (const s of slots) {
+      cancelSlot(s);
+      freeCanvas(s);
+    }
+    slots = [];
+    pdfDoc = null;
+  }
+
+  function onPagesIntersect(entries: IntersectionObserverEntry[]) {
+    for (const e of entries) {
+      const s = slots.find((x) => x.el === e.target);
+      if (!s) continue;
+      s.visible = e.isIntersecting;
+      if (s.visible) {
+        renderSlot(s).catch((err) => console.warn('PDF page render failed', err));
+      } else {
+        cancelSlot(s);
+        freeCanvas(s);
+      }
+    }
+  }
+
+  async function renderSlot(s: PageSlot) {
+    const doc = pdfDoc;
+    const gen = renderGen;
+    if (!doc || s.renderedGen === gen || s.pendingGen === gen) return;
+    s.pendingGen = gen;
+    try {
+      const page = await doc.getPage(s.n);
+      if (doc !== pdfDoc || gen !== renderGen || !s.visible) return;
       const base = page.getViewport({ scale: 1 });
-      const scale = (width / base.width) * zoom;
+      if (base.width !== s.w || base.height !== s.h) {
+        s.w = base.width;
+        s.h = base.height;
+        sizeSlot(s);
+      }
+      const cssW = fitWidth * zoom;
+      const scale = cssW / base.width;
+      const cssH = base.height * scale;
+      // Device-pixel sharp (DPR capped at 2), but never above the per-canvas pixel budget at high zoom.
+      const dpr = Math.min(window.devicePixelRatio || 1, 2, Math.sqrt(MAX_CANVAS_PIXELS / (cssW * cssH)));
       const vp = page.getViewport({ scale: scale * dpr });
       const canvas = document.createElement('canvas');
-      canvas.width = vp.width;
-      canvas.height = vp.height;
-      canvas.style.width = `${vp.width / dpr}px`;
-      canvas.style.height = `${vp.height / dpr}px`;
-      canvas.className = 'mx-auto mb-3 block max-w-none bg-white shadow';
-      canvas.setAttribute('role', 'img');
-      canvas.setAttribute('aria-label', `Page ${n} of ${doc.numPages}`);
-      host.appendChild(canvas);
-      await page.render({ canvasContext: canvas.getContext('2d'), viewport: vp }).promise;
-      page.cleanup();
-      if (token === loadToken && n === 1) status = 'ready';
+      canvas.width = Math.floor(vp.width);
+      canvas.height = Math.floor(vp.height);
+      canvas.className = 'block h-full w-full';
+      cancelSlot(s);
+      const task = page.render({ canvasContext: canvas.getContext('2d'), viewport: vp });
+      s.task = task;
+      try {
+        await task.promise;
+      } catch (err: any) {
+        canvas.width = 0;
+        canvas.height = 0;
+        if (err?.name === 'RenderingCancelledException') return;
+        throw err;
+      } finally {
+        if (s.task === task) {
+          s.task = null;
+          page.cleanup();
+        }
+      }
+      if (doc !== pdfDoc || gen !== renderGen || !s.visible) {
+        canvas.width = 0;
+        canvas.height = 0;
+        return;
+      }
+      // Swap in the new canvas only now, so a zoom keeps showing the (stretched) old one until the sharp one is ready.
+      freeCanvas(s);
+      s.canvas = canvas;
+      s.el.appendChild(canvas);
+      s.renderedGen = gen;
+    } finally {
+      if (s.pendingGen === gen) s.pendingGen = -1;
+    }
+  }
+
+  /** Zoom: resize every placeholder, redraw only the pages currently near the viewport. */
+  function rezoomPdf() {
+    renderGen += 1;
+    for (const s of slots) {
+      sizeSlot(s);
+      if (s.visible) renderSlot(s).catch((err) => console.warn('PDF page render failed', err));
+      else freeCanvas(s);
     }
   }
 
@@ -236,6 +389,10 @@
     zoomTimer = setTimeout(() => {
       if (!resource || status === 'error' || !cache) return;
       if (family === 'pdf') {
+        if (pdfDoc && slots.length) {
+          rezoomPdf();
+          return;
+        }
         const token = ++loadToken;
         void renderPdf(cache.buffer, token).catch(() => {});
       } else {
@@ -287,6 +444,7 @@
 
     <div class="resource-viewer relative min-h-0 flex-1 bg-(--muted)/40">
       <div
+        bind:this={scroller}
         class="absolute inset-0 overflow-auto select-none"
         role="document"
         oncontextmenu={block}

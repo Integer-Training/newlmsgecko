@@ -284,14 +284,24 @@ export async function listEnrolments(actor: Actor, query: EnrolmentListQuery, no
   // The Onboarding column counts the org's document types, so give a new org its defaults before the first list.
   if (a.role !== 'LEARNER') await ensureOnboardingTypes(a.orgId);
 
-  const [allRows, settings] = await Promise.all([listEnrolmentRows(scope), getApprSettings(a.orgId)]);
-  // BOTH = linked pairs only (a pair is one carrier row), applied before counts + pagination.
-  const rows = query.type === 'BOTH' ? allRows.filter((r) => !!r.linked) : allRows;
   const today = todayIso(now);
+  const settingsP = getApprSettings(a.orgId);
+  // Paged read: the db layer reads the cheap columns of EVERY matching row, `pick` filters (BOTH, status), counts,
+  // ranks and pages them here (same rules as before, in JS), and only the page's rows get the expensive columns.
+  const picked: { plan?: ListPagePlan } = {};
+  const pick = async (keys: ListPageKey[]) => {
+    picked.plan = planListPage(keys, query, await settingsP, today);
+    return picked.plan.pageIds;
+  };
+  const [returnedRows, settings] = await Promise.all([listEnrolmentRows({ ...scope, pick }), settingsP]);
+  // A reader that ignored `pick` returned every matching row: plan over them the same way.
+  const finalPlan = picked.plan ?? planListPage(returnedRows, query, settings, today);
+  const byId = new Map(returnedRows.map((r) => [r.id, r]));
+  const rows = finalPlan.pageIds.map((id) => byId.get(id)).filter((r): r is (typeof returnedRows)[number] => !!r);
   // A linked pair is one row (the carrier) and its gateway counts units across BOTH qualifications.
   const linkedUnits = await listLinkedUnitCounts(rows.filter((r) => r.linked).map((r) => r.id));
 
-  const computed = rows.map((r) => {
+  const items = rows.map((r) => {
     const p = computeRowProgress(r, settings, today);
     const units = gatewayUnitCounts(r, linkedUnits.get(r.id));
     const gateway = buildGatewayView({
@@ -378,7 +388,47 @@ export async function listEnrolments(actor: Actor, query: EnrolmentListQuery, no
     };
   });
 
-  // Status counts BEFORE the status filter, so the filter chips can show how many each status holds.
+  return {
+    items,
+    total: finalPlan.total,
+    page: query.page,
+    pageSize: query.pageSize,
+    statusCounts: finalPlan.statusCounts
+  };
+}
+
+/** The cheap row columns the learners-table page plan reads (a subset of a full listEnrolmentRows row). */
+export type ListPageKey = RowProgressInput & {
+  id: string;
+  learnerName: string;
+  withdrawnAt?: string | null;
+  linked?: {
+    startDate: string | null;
+    plannedEndDate: string | null;
+    actualPct: number | null;
+    withdrawnAt?: string | null;
+  } | null;
+};
+
+export interface ListPagePlan {
+  pageIds: string[];
+  total: number;
+  statusCounts: Record<ApprProgressStatus, number>;
+}
+
+/**
+ * Which rows the learners table shows, from the cheap columns only: BOTH = linked pairs only; status counts BEFORE the
+ * status filter (so the chips show how many each status holds); the status filter; then attention-first order (status
+ * rank, then name) and the page slice. The status is the row's rolled-up overall status (a linked pair's worst half, an
+ * unlinked row's own) — the same rule the row's `overall.status` and the Summary tiles use.
+ */
+export function planListPage(
+  keys: readonly ListPageKey[],
+  query: Pick<EnrolmentListQuery, 'type' | 'status' | 'page' | 'pageSize'>,
+  settings: ApprSettings,
+  today: string
+): ListPagePlan {
+  const rows = query.type === 'BOTH' ? keys.filter((r) => !!r.linked) : keys;
   const statusCounts: Record<ApprProgressStatus, number> = {
     ON_TARGET: 0,
     BEHIND: 0,
@@ -386,21 +436,22 @@ export async function listEnrolments(actor: Actor, query: EnrolmentListQuery, no
     NOT_SET: 0,
     COMPLETE: 0
   };
-  // The chip a row shows is its rolled-up `overall.status` (a linked pair's worst half; an unlinked row's own), so the
-  // counts and the filter use that, matching the Summary tiles.
-  for (const c of computed) statusCounts[c.overall.status] += 1;
+  const ranked = rows.map((r) => ({
+    id: r.id,
+    name: r.learnerName,
+    status: overallRowStatus(r, computeRowProgress(r, settings, today).status, settings, today)
+  }));
+  for (const c of ranked) statusCounts[c.status] += 1;
 
-  const filtered = query.status ? computed.filter((c) => c.overall.status === query.status) : computed;
-  filtered.sort(
-    (x, y) =>
-      STATUS_RANK[x.overall.status] - STATUS_RANK[y.overall.status] || x.learner.name.localeCompare(y.learner.name)
-  );
+  const filtered = query.status ? ranked.filter((c) => c.status === query.status) : ranked;
+  // A cached default Collator compares exactly like String#localeCompare() with no arguments (spec), only faster.
+  const byName = new Intl.Collator().compare;
+  filtered.sort((x, y) => STATUS_RANK[x.status] - STATUS_RANK[y.status] || byName(x.name, y.name));
   const start = (query.page - 1) * query.pageSize;
+
   return {
-    items: filtered.slice(start, start + query.pageSize),
+    pageIds: filtered.slice(start, start + query.pageSize).map((c) => c.id),
     total: filtered.length,
-    page: query.page,
-    pageSize: query.pageSize,
     statusCounts
   };
 }

@@ -4,6 +4,19 @@ import { snackbar } from '$features/ui/snackbar/store';
 import { call, type CallResult } from './call';
 import type { ApprProgrammeType } from '@cio/utils/constants/apprenticeship';
 import type { ProgressSummary, TutorsInput } from './enrolments.svelte';
+import { createInflight } from '../stores/portfolio-cache';
+
+type SettingsResponse = Awaited<ReturnType<typeof classroomio.apprenticeship.settings.$get>>;
+
+// GET /apprenticeship/settings is asked for by several components at once (evidence + tasks tabs, the evidence form,
+// the settings page). They share one request started within the last 250 ms; each caller reads its own clone of the
+// response. A later call (e.g. after saving settings) always makes a fresh request.
+const settingsInflight = createInflight<Response>(() => classroomio.apprenticeship.settings.$get(), { windowMs: 250 });
+
+/** The settings response, shared with concurrent callers (each gets a fresh, unread clone). */
+export function getSettingsShared(): Promise<SettingsResponse> {
+  return settingsInflight('settings').then((res) => res.clone() as SettingsResponse);
+}
 
 // Gecko Apprenticeships — admin client for evidence: list / detail / create / edit / review / notes, file upload
 // (presign → PUT → list on the row) and the marking queue. Shapes mirror apps/api/src/services/apprenticeship/evidence.ts.
@@ -224,13 +237,26 @@ class EvidenceApi {
   types = $state<EvidenceType[]>([]);
   typesLoaded = $state(false);
 
-  async loadTypes(force = false) {
-    if (this.typesLoaded && !force) return;
-    const res = await call<{ evidenceTypes: EvidenceType[] }>(() => classroomio.apprenticeship.settings.$get());
-    if (res.ok) {
-      this.types = res.data.evidenceTypes;
-      this.typesLoaded = true;
-    }
+  #typesInflight: Promise<void> | null = null;
+
+  /** Evidence types, loaded once; components mounting together share the one in-flight request. */
+  loadTypes(force = false): Promise<void> {
+    if (this.typesLoaded && !force) return Promise.resolve();
+    if (this.#typesInflight && !force) return this.#typesInflight;
+    const p = (async () => {
+      const res = await call<{ evidenceTypes: EvidenceType[] }>(() =>
+        force ? classroomio.apprenticeship.settings.$get() : getSettingsShared()
+      );
+      if (res.ok) {
+        this.types = res.data.evidenceTypes;
+        this.typesLoaded = true;
+      }
+    })();
+    this.#typesInflight = p;
+    p.finally(() => {
+      if (this.#typesInflight === p) this.#typesInflight = null;
+    });
+    return p;
   }
 
   forEnrolment(enrolmentId: string, filter: { status?: string; typeKey?: string } = {}) {

@@ -249,6 +249,22 @@ export async function countEvidenceForResource(resourceId: string, client: DbOrT
   return Number(row?.n ?? 0);
 }
 
+/**
+ * countEvidenceForResource for many resources in ONE grouped statement (the staff list used to run one count per
+ * resource). Every requested id is in the map; a resource no evidence references maps to 0.
+ */
+export async function countEvidenceForResources(resourceIds: string[], client: DbOrTxClient = db) {
+  const out = new Map<string, number>(resourceIds.map((id) => [id, 0]));
+  if (resourceIds.length === 0) return out;
+  const rows = await client
+    .select({ resourceId: schema.apprEvidence.resourceId, n: sql<number>`count(*)::int` })
+    .from(schema.apprEvidence)
+    .where(inArray(schema.apprEvidence.resourceId, resourceIds))
+    .groupBy(schema.apprEvidence.resourceId);
+  for (const r of rows) if (r.resourceId) out.set(r.resourceId, Number(r.n));
+  return out;
+}
+
 /** ACTIVE resource counts for a programme's setup badges: key = unitId, or 'general' for programme-wide. */
 export async function countResourcesByScope(
   programmeId: string,

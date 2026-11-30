@@ -40,6 +40,9 @@
   let otjLoading = $state(false);
   let otjError = $state<string | null>(null);
   let otjLoaded = $state(false);
+  let otjPage = $state(1);
+  let otjTotal = $state(0);
+  const otjTotalPages = $derived(Math.max(1, Math.ceil(otjTotal / PAGE_SIZE)));
   let reviewOpen = $state(false);
   let reviewRow = $state<OtjRow | null>(null);
   let reviewDecision = $state<'VALIDATE' | 'REJECT'>('VALIDATE');
@@ -75,13 +78,24 @@
     });
   });
 
+  // Server-paged (page / pageSize / total), oldest first — the queue can hold thousands of logs.
+  let otjReqId = 0;
   async function loadOtj() {
+    const p = otjPage;
+    const id = ++otjReqId;
     otjLoading = !otjLoaded;
-    const res = await otjApi.queue('SUBMITTED');
+    const res = await otjApi.queuePage(p, PAGE_SIZE, 'SUBMITTED');
+    if (id !== otjReqId) return;
     otjLoading = false;
     otjLoaded = true;
     if (res.ok) {
-      otjRows = res.data;
+      // A decision may have emptied the last page: step back instead of showing nothing.
+      if (res.data.items.length === 0 && p > 1) {
+        otjPage = p - 1;
+        return;
+      }
+      otjRows = res.data.items;
+      otjTotal = res.data.total;
       otjError = null;
     } else {
       otjError = res.error;
@@ -89,6 +103,7 @@
   }
 
   $effect(() => {
+    otjPage;
     if (queueTab === 'otj') untrack(() => void loadOtj());
   });
 
@@ -180,6 +195,9 @@
         {:else if otjRows.length === 0}
           <Empty title="No off-the-job logs to validate" description="There are no logs waiting for validation." />
         {:else}
+          <p class="mb-2 text-sm text-(--muted-foreground)" aria-live="polite">
+            {otjTotal} log{otjTotal === 1 ? '' : 's'} waiting for validation
+          </p>
           <div class="overflow-x-auto rounded-lg border">
             <Table.Root>
               <Table.Header>
@@ -237,6 +255,18 @@
               </Table.Body>
             </Table.Root>
           </div>
+
+          {#if otjTotalPages > 1}
+            <div class="mt-3 flex items-center justify-end gap-2 text-sm">
+              <Button variant="outline" size="sm" disabled={otjPage <= 1} onclick={() => (otjPage -= 1)}
+                >Previous</Button
+              >
+              <span aria-live="polite">Page {otjPage} of {otjTotalPages}</span>
+              <Button variant="outline" size="sm" disabled={otjPage >= otjTotalPages} onclick={() => (otjPage += 1)}
+                >Next</Button
+              >
+            </div>
+          {/if}
         {/if}
       {:else}
         <div class="mb-4 flex flex-wrap items-end gap-4">

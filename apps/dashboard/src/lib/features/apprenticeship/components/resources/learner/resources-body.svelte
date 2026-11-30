@@ -12,7 +12,7 @@
     type LearnerResourceItem,
     type LearnerResourceList
   } from '../../../api/resources-learner.svelte';
-  import { PortfolioStore } from '../../../stores/portfolio.svelte';
+  import { sharedPortfolioStore } from '../../../stores/portfolio.svelte';
   import EvidenceSheet from '../../evidence/evidence-sheet.svelte';
   import LearnerResourceListView from './learner-resource-list.svelte';
   import ResourceViewer from './resource-viewer.svelte';
@@ -28,8 +28,9 @@
   }
   let { enrolmentId }: Props = $props();
 
+  // Shared with the other apprentice pages; only the portfolios (unit order, criteria tree) + tasks (evidence sheet).
   // svelte-ignore state_referenced_locally
-  const store = new PortfolioStore(enrolmentId);
+  const store = sharedPortfolioStore(enrolmentId, { parts: ['tasks'] });
 
   let data = $state<LearnerResourceList | null>(null);
   let loading = $state(true);
@@ -54,7 +55,7 @@
 
   onMount(() => {
     void load();
-    void store.load();
+    void store.ensure();
   });
 
   // The evidence sheet lists criteria already met (same set the other apprentice pages pass).

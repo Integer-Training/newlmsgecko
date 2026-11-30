@@ -17,6 +17,8 @@ vi.mock('@cio/db/queries/apprenticeship', () => ({
   listCriterionAcceptedDates: vi.fn(async () => new Map()),
   getApprSettings: vi.fn(async () => ({ concernGapPct: 15, otjFactor: 0.2, otjWeeklyCapHours: 30 })),
   listEnrolmentRows: vi.fn(async () => []),
+  listSummaryRows: vi.fn(async () => []),
+  countSubmittedEvidence: vi.fn(async () => 0),
   countEvidenceByStatus: vi.fn(async () => new Map()),
   countTasksByStatus: vi.fn(async () => new Map()),
   listOverdueTasks: vi.fn(async () => []),
@@ -41,6 +43,17 @@ vi.mock('@cio/db/queries/allocation', () => ({
   isCourseTutor: vi.fn(async () => false)
 }));
 vi.mock('@cio/db/audit', () => ({ recordAudit: vi.fn(async () => undefined) }));
+const redisStore = vi.hoisted(() => ({
+  isReady: true,
+  data: new Map<string, string>(),
+  get: vi.fn(async (k: string) => redisStore.data.get(k) ?? null),
+  setEx: vi.fn(async (k: string, _ttl: number, v: string) => {
+    redisStore.data.set(k, v);
+    return 'OK';
+  })
+}));
+vi.mock('@cio/core/utils/redis/redis', () => ({ redis: redisStore, logRedisUnavailableOnce: vi.fn() }));
+vi.mock('@cio/core/config/env', () => ({ env: { REDIS_URL: 'redis://test' } }));
 vi.mock('@cio/db/drizzle', () => ({
   runInTransaction: (fn: (t: unknown) => unknown) => fn({}),
   sql: (strings: TemplateStringsArray) => strings.join('?')
@@ -54,7 +67,7 @@ vi.mock('@api/middlewares/guards/ownership', () => ({ isAllocatedTutor: vi.fn(as
 import * as q from '@cio/db/queries/apprenticeship';
 import { isAllocatedTutor } from '@api/middlewares/guards/ownership';
 import { recordAudit } from '@cio/db/audit';
-import { getSummary } from '@api/services/apprenticeship/summary';
+import { getSummary, getToMarkCount, TO_MARK_COUNT_TTL_SECONDS } from '@api/services/apprenticeship/summary';
 import { getPortfolioReport } from '@api/services/apprenticeship/report';
 import { AppError } from '@api/utils/errors';
 
@@ -102,10 +115,11 @@ const row = (o: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.mocked(q.listEnrolmentRows).mockResolvedValue([]);
+  vi.mocked(q.listSummaryRows).mockResolvedValue([]);
   vi.mocked(q.countEvidenceByStatus).mockResolvedValue(new Map());
   vi.mocked(q.countTasksByStatus).mockResolvedValue(new Map());
   vi.mocked(q.listOverdueTasks).mockResolvedValue([]);
+  vi.mocked(q.listOverdueTasksByType).mockResolvedValue([]);
   vi.mocked(isAllocatedTutor).mockResolvedValue(false);
   vi.mocked(q.isProgrammeTutor).mockResolvedValue(false);
 });
@@ -113,7 +127,7 @@ beforeEach(() => {
 describe('getSummary', () => {
   it('scopes an admin to the org and a tutor to their reach; learners get 403', async () => {
     await getSummary(admin, {}, NOW);
-    expect(vi.mocked(q.listEnrolmentRows).mock.calls[0]![0]).toMatchObject({
+    expect(vi.mocked(q.listSummaryRows).mock.calls[0]![0]).toMatchObject({
       organizationId: ORG,
       restrictToTutorId: undefined
     });
@@ -121,13 +135,14 @@ describe('getSummary', () => {
 
     const t = await getSummary(tutor, { programmeId: PROG }, NOW);
     expect(t.scope).toBe('TUTOR');
-    expect(vi.mocked(q.listEnrolmentRows).mock.calls[1]![0]).toMatchObject({
+    expect(vi.mocked(q.listSummaryRows).mock.calls[1]![0]).toMatchObject({
       restrictToTutorId: 'u-tutor',
       programmeId: PROG
     });
     expect(vi.mocked(q.countEvidenceByStatus).mock.calls[1]![0]).toMatchObject({ restrictToTutorId: 'u-tutor' });
     expect(vi.mocked(q.countTasksByStatus).mock.calls[1]![0]).toMatchObject({ restrictToTutorId: 'u-tutor' });
-    expect(vi.mocked(q.listOverdueTasks).mock.calls[1]![0]).toMatchObject({ restrictToTutorId: 'u-tutor' });
+    expect(vi.mocked(q.listOverdueTasksByType).mock.calls[1]![0]).toMatchObject({ restrictToTutorId: 'u-tutor' });
+    expect(vi.mocked(q.listOverdueTasks)).not.toHaveBeenCalled();
     expect(vi.mocked(q.countIqaOpen).mock.calls[1]![0]).toMatchObject({ assessorId: 'u-tutor' });
 
     await expect(getSummary(self, {}, NOW)).rejects.toMatchObject({ statusCode: 403 });
@@ -135,7 +150,7 @@ describe('getSummary', () => {
   });
 
   it('scopes every count by programme type, counts pairs once, and reports learners on both', async () => {
-    vi.mocked(q.listEnrolmentRows).mockResolvedValue([
+    vi.mocked(q.listSummaryRows).mockResolvedValue([
       row({
         id: 'pair',
         linked: {
@@ -154,7 +169,7 @@ describe('getSummary', () => {
     const s = await getSummary(admin, { type: 'STANDARD' }, NOW);
     expect(s.learners.total).toBe(2);
     expect(s.learners.both).toBe(1);
-    expect(vi.mocked(q.listEnrolmentRows).mock.calls[0]![0]).toMatchObject({ type: 'STANDARD' });
+    expect(vi.mocked(q.listSummaryRows).mock.calls[0]![0]).toMatchObject({ type: 'STANDARD' });
     expect(vi.mocked(q.countEvidenceByStatus).mock.calls[0]![0]).toMatchObject({ type: 'STANDARD' });
     expect(vi.mocked(q.countTasksByStatus).mock.calls[0]![0]).toMatchObject({ type: 'STANDARD' });
     expect(vi.mocked(q.countIqaOpen).mock.calls[0]![0]).toMatchObject({ type: 'STANDARD' });
@@ -179,7 +194,7 @@ describe('getSummary', () => {
   });
 
   it('counts a linked pair once, at its rolled-up (worst-half) status, like the list chips', async () => {
-    vi.mocked(q.listEnrolmentRows).mockResolvedValue([
+    vi.mocked(q.listSummaryRows).mockResolvedValue([
       // carrier ahead of plan (ON_TARGET) but its component is far behind (CONCERN) -> the pair is CONCERN
       row({
         id: 'pair',
@@ -206,7 +221,7 @@ describe('getSummary', () => {
   });
 
   it('derives learner / OTJ / review / onboarding counts with the learners-list rules', async () => {
-    vi.mocked(q.listEnrolmentRows).mockResolvedValue([
+    vi.mocked(q.listSummaryRows).mockResolvedValue([
       // ~86% through the year, 10% done: a big gap -> CONCERN; OTJ 100/1000 vs ~860 expected -> CONCERN
       row({ id: 'e1', onboarding: { required: 3, approved: 1, submitted: 1, rejected: 0 } }),
       // no dates -> NOT_SET; review overdue
@@ -238,7 +253,7 @@ describe('getSummary', () => {
         ['COMPLETE', 1]
       ])
     );
-    vi.mocked(q.listOverdueTasks).mockResolvedValue([
+    vi.mocked(q.listOverdueTasksByType).mockResolvedValue([
       {
         id: 't1',
         title: 'Reflective account',
@@ -273,7 +288,7 @@ describe('getSummary', () => {
 
   it('counts the gateway stages from the same view the list uses', async () => {
     const passed = { gatewayPassedAt: '2026-10-01T00:00:00Z' };
-    vi.mocked(q.listEnrolmentRows).mockResolvedValue([
+    vi.mocked(q.listSummaryRows).mockResolvedValue([
       row({
         id: 'g1',
         gatewayChecklist: [{ key: 'm', label: 'Manual', kind: 'MANUAL' }],
@@ -294,27 +309,93 @@ describe('getSummary', () => {
       unitsComplete: 2,
       gatewayChecklist: [{ key: 'u', label: 'Units', kind: 'AUTO_UNITS' }]
     };
-    vi.mocked(q.listEnrolmentRows).mockResolvedValue([
+    vi.mocked(q.listSummaryRows).mockResolvedValue([
+      // The component's units ride on the carrier row (what listLinkedUnitCounts returned for it).
       row({
         id: 'p1',
         ...done,
+        linkedUnitsTotal: 1,
+        linkedUnitsComplete: 0,
         linked: { id: 'c1', programmeId: 'x', programmeTitle: 'Std', programmeType: 'STANDARD' }
       }),
       row({
         id: 'p2',
         ...done,
+        linkedUnitsTotal: 1,
+        linkedUnitsComplete: 1,
         linked: { id: 'c2', programmeId: 'x', programmeTitle: 'Std', programmeType: 'STANDARD' }
       })
     ] as never);
-    vi.mocked(q.listLinkedUnitCounts).mockResolvedValue(
-      new Map([
-        ['p1', { total: 1, complete: 0 }],
-        ['p2', { total: 1, complete: 1 }]
-      ])
-    );
     const s = await getSummary(admin, {}, NOW);
     expect(s.learners.total).toBe(2);
     expect(s.gateway.ready).toBe(1);
+    expect(q.listLinkedUnitCounts).not.toHaveBeenCalled();
+  });
+
+  it('a standalone row ignores linked unit columns (no component -> no linked half)', async () => {
+    vi.mocked(q.listSummaryRows).mockResolvedValue([
+      row({
+        id: 's1',
+        unitsTotal: 2,
+        unitsComplete: 2,
+        linkedUnitsTotal: 5,
+        linkedUnitsComplete: 0,
+        linked: null,
+        gatewayChecklist: [{ key: 'u', label: 'Units', kind: 'AUTO_UNITS' }]
+      })
+    ] as never);
+    expect((await getSummary(admin, {}, NOW)).gateway.ready).toBe(1);
+  });
+});
+
+describe('getToMarkCount (the To mark badge)', () => {
+  beforeEach(() => {
+    redisStore.data.clear();
+    redisStore.isReady = true;
+    vi.mocked(q.countSubmittedEvidence).mockResolvedValue(7);
+  });
+
+  it('admin → org scope, tutor → their reach; the same scope as the summary toMark; others 403/401', async () => {
+    expect(await getToMarkCount(admin)).toEqual({ count: 7 });
+    expect(vi.mocked(q.countSubmittedEvidence).mock.calls[0]![0]).toEqual({
+      organizationId: ORG,
+      restrictToTutorId: undefined
+    });
+    expect(await getToMarkCount(tutor)).toEqual({ count: 7 });
+    expect(vi.mocked(q.countSubmittedEvidence).mock.calls[1]![0]).toEqual({
+      organizationId: ORG,
+      restrictToTutorId: 'u-tutor'
+    });
+    await expect(getToMarkCount(self)).rejects.toMatchObject({ statusCode: 403 });
+    await expect(getToMarkCount({ authenticated: false } as Actor)).rejects.toMatchObject({ statusCode: 401 });
+  });
+
+  it('caches per actor for 30s; a second call within the TTL does not hit the database', async () => {
+    await getToMarkCount(admin);
+    await getToMarkCount(admin);
+    expect(q.countSubmittedEvidence).toHaveBeenCalledTimes(1);
+    expect(redisStore.setEx).toHaveBeenCalledWith(`appr:tomark:${ORG}:ADMIN:u-admin`, TO_MARK_COUNT_TTL_SECONDS, '7');
+    expect(TO_MARK_COUNT_TTL_SECONDS).toBe(30);
+    // A different actor (tutor) has its own key: no cross-scope leak of the org-wide number.
+    await getToMarkCount(tutor);
+    expect(q.countSubmittedEvidence).toHaveBeenCalledTimes(2);
+    expect(redisStore.data.get(`appr:tomark:${ORG}:TUTOR:u-tutor`)).toBe('7');
+  });
+
+  it('Redis not ready or failing → straight from the database', async () => {
+    redisStore.isReady = false;
+    await getToMarkCount(admin);
+    await getToMarkCount(admin);
+    expect(q.countSubmittedEvidence).toHaveBeenCalledTimes(2);
+    redisStore.isReady = true;
+    redisStore.get.mockRejectedValueOnce(new Error('down'));
+    redisStore.setEx.mockRejectedValueOnce(new Error('down'));
+    expect(await getToMarkCount(admin)).toEqual({ count: 7 });
+  });
+
+  it('summary toMark and the badge read the same SUBMITTED rule', async () => {
+    vi.mocked(q.countEvidenceByStatus).mockResolvedValue(new Map([['SUBMITTED', 7]]));
+    expect((await getSummary(admin, {}, NOW)).toMark).toBe((await getToMarkCount(admin)).count);
   });
 });
 

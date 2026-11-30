@@ -4731,7 +4731,8 @@ export const apprEnrolmentUnit = pgTable(
       foreignColumns: [apprUnit.id],
       name: 'appr_enrolment_unit_unit_id_fkey'
     }).onDelete('cascade'),
-    unique('appr_enrolment_unit_unique').on(table.enrolmentId, table.unitId)
+    unique('appr_enrolment_unit_unique').on(table.enrolmentId, table.unitId),
+    index('idx_appr_enrolment_unit_unit').on(table.unitId)
   ]
 );
 
@@ -4795,7 +4796,10 @@ export const apprEvidence = pgTable(
     index('idx_appr_evidence_learner_programme_status').on(table.learnerId, table.programmeId, table.status),
     index('idx_appr_evidence_task').on(table.taskId),
     index('idx_appr_evidence_resource').on(table.resourceId),
-    index('idx_appr_evidence_org_status_created').on(table.organizationId, table.status, table.createdAt)
+    index('idx_appr_evidence_org_status_created').on(table.organizationId, table.status, table.createdAt),
+    index('idx_appr_evidence_programme').on(table.programmeId),
+    index('idx_appr_evidence_reviewed_by').on(table.reviewedBy),
+    index('idx_appr_evidence_created_by').on(table.createdBy)
   ]
 );
 
@@ -5060,7 +5064,8 @@ export const apprTask = pgTable(
     unique('appr_task_enrolment_plan_item_unique').on(table.enrolmentId, table.planItemId),
     index('idx_appr_task_enrolment').on(table.enrolmentId),
     index('idx_appr_task_org_due').on(table.organizationId, table.status, table.dueDate),
-    index('idx_appr_task_plan').on(table.planId)
+    index('idx_appr_task_plan').on(table.planId),
+    index('idx_appr_task_plan_item').on(table.planItemId)
   ]
 );
 
@@ -5082,7 +5087,8 @@ export const apprTaskCriterion = pgTable(
       foreignColumns: [apprCriterion.id],
       name: 'appr_task_criterion_criterion_id_fkey'
     }).onDelete('cascade'),
-    unique('appr_task_criterion_unique').on(table.taskId, table.criterionId)
+    unique('appr_task_criterion_unique').on(table.taskId, table.criterionId),
+    index('idx_appr_task_criterion_criterion').on(table.criterionId)
   ]
 );
 
@@ -5407,7 +5413,8 @@ export const apprOtjLog = pgTable(
       name: 'appr_otj_log_created_by_fkey'
     }).onDelete('set null'),
     index('idx_appr_otj_log_enrolment_status').on(table.enrolmentId, table.status),
-    index('idx_appr_otj_log_org_status').on(table.organizationId, table.status, table.createdAt)
+    index('idx_appr_otj_log_org_status').on(table.organizationId, table.status, table.createdAt),
+    index('idx_appr_otj_log_learner').on(table.learnerId)
   ]
 );
 
@@ -5518,6 +5525,7 @@ export const apprResourceActivity = pgTable(
       name: 'appr_resource_activity_learner_id_fkey'
     }).onDelete('cascade'),
     unique('appr_resource_activity_unique').on(table.resourceId, table.enrolmentId),
-    index('idx_appr_resource_activity_learner').on(table.learnerId)
+    index('idx_appr_resource_activity_learner').on(table.learnerId),
+    index('idx_appr_resource_activity_enrolment').on(table.enrolmentId)
   ]
 );

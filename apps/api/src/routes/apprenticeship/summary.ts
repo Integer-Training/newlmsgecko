@@ -1,6 +1,6 @@
 import { ZEnrolmentIdParam, ZSummaryQuery } from '@cio/utils/validation/apprenticeship';
 import { getPortfolioReport } from '@api/services/apprenticeship/report';
-import { getSummary } from '@api/services/apprenticeship/summary';
+import { getSummary, getToMarkCount } from '@api/services/apprenticeship/summary';
 
 import { Hono } from '@api/utils/hono';
 import type { Actor } from '@cio/db/actor';
@@ -17,6 +17,16 @@ export const summaryRouter = new Hono()
       return c.json({ success: true, data }, 200);
     } catch (error) {
       return handleError(c, error, 'Failed to load summary');
+    }
+  })
+  // The To mark badge on its own (ADMIN: org, TUTOR: their reach), cached ~30s per user — the shell no longer needs
+  // the whole summary just for this number. Same value as /summary's `toMark`.
+  .get('/summary/to-mark-count', requireStaff, async (c) => {
+    try {
+      const data = await getToMarkCount(c.get('actor') as Actor);
+      return c.json({ success: true, data }, 200);
+    } catch (error) {
+      return handleError(c, error, 'Failed to load the To mark count');
     }
   })
   .get(

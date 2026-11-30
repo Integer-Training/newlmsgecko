@@ -444,13 +444,49 @@ describe('the daily scans and the lists skip a CLOSED apprenticeship', () => {
     ['gateway.ts', 'listGatewayReadyCandidates'],
     ['enrolment.ts', 'listCarrierEnrolmentsNeedingFirstReview'],
     ['enrolment.ts', 'listEnrolmentRows'],
-    ['summary.ts', 'countEvidenceByStatus'],
     ['summary.ts', 'countTasksByStatus'],
     ['summary.ts', 'countIqaOpen'],
     ['summary.ts', 'listOverdueTasksByType'],
+    ['summary.ts', 'listSummaryRows'],
     ['evidence.ts', 'listToMark']
   ])('%s %s applies the closed rule', (file, fn) => {
-    expect(/apprenticeshipClosed(ByLearner)?Sql\(/.test(bodyOf(file, fn))).toBe(true);
+    // The correlated form (withdrawn.ts) or its set-based anti-join form (summary.ts openApprenticeship*Sql).
+    expect(/apprenticeshipClosed(ByLearner)?Sql\(|openApprenticeship(ByLearner)?Sql\(/.test(bodyOf(file, fn))).toBe(
+      true
+    );
+  });
+
+  it('summary.ts evidence counts (by status + the To mark badge) apply the closed rule via one shared builder', () => {
+    const source = readFileSync(resolve(queries, 'summary.ts'), 'utf8').replace(/\r\n/g, '\n');
+    const start = source.indexOf('function evidenceCountConditions(');
+    const helper = source.slice(start, source.indexOf('\n}\n', start));
+    expect(/openApprenticeshipByLearnerSql\(/.test(helper)).toBe(true);
+    expect(bodyOf('summary.ts', 'countEvidenceByStatus')).toContain('evidenceCountConditions(scope)');
+    expect(bodyOf('summary.ts', 'countSubmittedEvidence')).toContain('evidenceCountConditions(scope)');
+  });
+
+  it('the set-based form is the same rule:carrier withdrawn and no active component, as NOT EXISTS', async () => {
+    const real = await vi.importActual<typeof import('@cio/db/queries/apprenticeship/summary')>(
+      '@cio/db/queries/apprenticeship/summary'
+    );
+    const { PgDialect } = await import('drizzle-orm/pg-core');
+    const dialect = new PgDialect();
+    const cases = [
+      [real.openApprenticeshipSql('"appr_task"."enrolment_id"'), 'ox.id = "appr_task"."enrolment_id"'],
+      [
+        real.openApprenticeshipByLearnerSql('"appr_evidence"."learner_id"', '"appr_evidence"."programme_id"'),
+        'ox.learner_id = "appr_evidence"."learner_id" and ox.programme_id = "appr_evidence"."programme_id"'
+      ]
+    ] as const;
+    for (const [frag, corr] of cases) {
+      const { sql: text } = dialect.sqlToQuery(frag);
+      expect(text.startsWith('not exists (')).toBe(true);
+      expect(text).toContain('join appr_enrolment ck on ck.id = coalesce(ox.primary_enrolment_id, ox.id)');
+      expect(text).toContain(`where ${corr} and ck.withdrawn_at is not null`);
+      expect(text).toContain(
+        'not exists (select 1 from appr_enrolment cc where cc.primary_enrolment_id = ck.id and cc.withdrawn_at is null)'
+      );
+    }
   });
 
   it('the closed rule is: carrier withdrawn and no active component', async () => {

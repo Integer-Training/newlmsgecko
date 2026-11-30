@@ -1,5 +1,5 @@
 import { classroomio } from '$lib/utils/services/api';
-import { call } from './call';
+import { call, type CallResult } from './call';
 
 // Gecko Apprenticeships — off-the-job progress: the summary plus merged rows (logs and OTJ evidence) and the log
 // mutations. Shapes mirror apps/api/src/services/apprenticeship/otj.ts. No maths here: the API's numbers are shown as given.
@@ -61,6 +61,7 @@ export interface OtjQueueRow {
   enrolmentId: string;
   learnerId: string;
   learnerName: string | null;
+  programmeId: string;
   programmeTitle: string;
   title: string;
   minutes: number;
@@ -71,9 +72,38 @@ export interface OtjQueueRow {
   byName: string | null;
 }
 
+export interface OtjQueuePage {
+  items: OtjQueueRow[];
+  total: number;
+  page: number;
+  pageSize: number;
+}
+
 export const otjApi = {
   queue: (status: OtjLogStatus = 'SUBMITTED') =>
     call<OtjQueueRow[]>(() => routes()['otj-logs'].$get({ query: { status } }), 'Could not load the logs'),
+
+  /** One page of the cross-learner queue plus the full total (the API returns total / page / pageSize beside data). */
+  async queuePage(
+    page: number,
+    pageSize: number,
+    status: OtjLogStatus = 'SUBMITTED'
+  ): Promise<CallResult<OtjQueuePage>> {
+    let meta: { total?: unknown } = {};
+    const query: Record<string, string> = { status, page: String(page), pageSize: String(pageSize) };
+    const res = await call<OtjQueueRow[]>(async () => {
+      const r = await routes()['otj-logs'].$get({ query });
+      try {
+        meta = (await r.clone().json()) as { total?: unknown };
+      } catch {
+        // call() reports the failure
+      }
+      return r;
+    }, 'Could not load the logs');
+    if (!res.ok) return res;
+    const total = typeof meta.total === 'number' ? meta.total : res.data.length;
+    return { ok: true, data: { items: res.data, total, page, pageSize } };
+  },
 
   get: (enrolmentId: string) =>
     call<OtjView>(() => routes().enrolments[':id'].otj.$get({ param: { id: enrolmentId } }), 'Could not load the log'),

@@ -29,6 +29,8 @@ vi.mock('@cio/db/queries/apprenticeship', () => ({
   updateOtjLog: vi.fn(),
   deleteOtjLog: vi.fn(),
   listOtjLogQueue: vi.fn(),
+  countOtjLogQueue: vi.fn(async () => 0),
+  OTJ_QUEUE_CAP: 500,
   isProgrammeTutor: vi.fn(async () => false),
   isProgrammeTutorOfLinked: vi.fn(async () => false)
 }));

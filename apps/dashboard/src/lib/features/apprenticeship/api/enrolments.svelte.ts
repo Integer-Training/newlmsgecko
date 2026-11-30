@@ -6,6 +6,14 @@ import { call, type CallResult } from './call';
 import type { ApprProgrammeType } from '@cio/utils/constants/apprenticeship';
 import type { ApprenticeshipCreateResult, EnrolmentLinked, LearnerCheckResult, OverviewRollup } from './overview.types';
 import type { GatewayView, GlhSummary } from './gateway.svelte';
+import { createInflight } from '../stores/portfolio-cache';
+
+// Callers that ask for the same portfolio at the same moment (a page and its breadcrumbs) share one request. Only a
+// request started within the last 250 ms is shared, so a refetch after a save never reuses an older response.
+const portfolioInflight = createInflight<CallResult<Portfolio>>(
+  (id) => call(() => classroomio.apprenticeship.enrolments[':id'].portfolio.$get({ param: { id } })),
+  { windowMs: 250 }
+);
 
 // Gecko Apprenticeships — admin client for the learners table, enrolment and the portfolio payload. Shapes mirror
 // apps/api/src/services/apprenticeship/enrolment.ts. All numbers (actual / expected %, status, OTJ) are the API's;
@@ -322,7 +330,7 @@ class EnrolmentsApi extends BaseApi {
   }
 
   getPortfolio(id: string): Promise<CallResult<Portfolio>> {
-    return call(() => classroomio.apprenticeship.enrolments[':id'].portfolio.$get({ param: { id } }));
+    return portfolioInflight(id);
   }
 
   patch(id: string, body: EnrolmentUpdateBody): Promise<CallResult<Portfolio>> {

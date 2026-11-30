@@ -616,9 +616,14 @@
           {/each}
         </ul>
 
-        <!-- Desktop: table -->
+        <!-- Desktop: table. `contain: inline-size` stops the (nowrap) table's width from stretching the layout's
+             flex <main> past the viewport (that made the WHOLE page scroll sideways at 1280px); the table now
+             scrolls horizontally inside this box instead. -->
         <div
-          class="hidden overflow-x-auto rounded-lg border md:block {enrolmentsApi.isLoading ? 'opacity-70' : ''}"
+          class="hidden max-w-full overflow-x-auto rounded-lg border md:block {enrolmentsApi.isLoading
+            ? 'opacity-70'
+            : ''}"
+          style="contain: inline-size"
           aria-busy={enrolmentsApi.isLoading}
         >
           <Table.Root>

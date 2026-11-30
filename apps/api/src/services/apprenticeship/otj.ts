@@ -24,8 +24,10 @@ import {
   getOtjLog,
   insertOtjLog,
   listOtjEvidenceRows,
+  countOtjLogQueue,
   listOtjLogQueue,
   listOtjLogs,
+  OTJ_QUEUE_CAP,
   lockOtjLog,
   updateOtjLog,
   type ApprEnrolmentRow
@@ -75,6 +77,13 @@ const forbidden = (message: string) => new AppError(message, ErrorCodes.FORBIDDE
 const badRequest = (message: string, field?: string) => new AppError(message, ErrorCodes.VALIDATION_ERROR, 400, field);
 const staleReview = () =>
   new AppError('This log was changed by someone else, reload and try again', ErrorCodes.CONFLICT, 409);
+const OTJ_QUEUE_DEFAULT_PAGE_SIZE = 25;
+const validatedEditConflict = () =>
+  new AppError(
+    'This log is already validated — only an admin can change it (ask an admin to reopen it first)',
+    ErrorCodes.CONFLICT,
+    409
+  );
 
 const EVIDENCE_STATUS_TO_ROW: Record<string, OtjRowStatus> = {
   SUBMITTED: 'SUBMITTED',
@@ -292,6 +301,10 @@ export async function updateOtjLogEntry(actor: Actor, logId: string, input: OtjL
     assertLearnerMayWrite(a, carrier);
     if (row.status === 'VALIDATED') throw forbidden('A validated log can no longer be edited');
   }
+  // Validated OTJ time is compliance evidence: like reversing or deleting it, editing it is admin-only (a tutor must
+  // ask an admin to reopen it first). Re-checked under the row lock below.
+  const editsValidatedAsTutor = (status: string) => staff && a.role !== 'ADMIN' && status === 'VALIDATED';
+  if (editsValidatedAsTutor(row.status)) throw validatedEditConflict();
   if (input.logDate) assertNotFuture(input.logDate);
 
   // A learner editing a REJECTED log resubmits it.
@@ -312,6 +325,7 @@ export async function updateOtjLogEntry(actor: Actor, logId: string, input: OtjL
     if (!locked) throw notFound();
     // A tutor may have validated it since we read it: the learner rule is re-applied under the lock.
     if (!staff && locked.status === 'VALIDATED') throw staleReview();
+    if (editsValidatedAsTutor(locked.status)) throw validatedEditConflict();
     const updated = await updateOtjLog(tx, logId, patch);
     if (!updated) throw notFound();
     return { row: updated, detail: await recomputeCarrier(tx, carrier.id) };
@@ -430,12 +444,26 @@ export async function deleteOtjLogEntry(actor: Actor, logId: string) {
 
 // ── Cross-learner queue (To mark → "OTJ logs") ──
 
-/** Log entries awaiting action across learners, oldest first (cap 500). Admin = org; tutor = learners in reach. */
-export async function listOtjQueue(actor: Actor, query: { status?: OtjRowStatus }) {
+/**
+ * Log entries awaiting action across learners, oldest first. Admin = org; tutor = learners in reach. With page/pageSize
+ * it returns that page; without them the first OTJ_QUEUE_CAP rows (the original behaviour). `total` is always the full
+ * count, so a caller can tell when the list is longer than what it got.
+ */
+export async function listOtjQueue(actor: Actor, query: { status?: OtjRowStatus; page?: number; pageSize?: number }) {
   const a = assertStaff(actor);
-  return listOtjLogQueue({
+  const scope = {
     organizationId: a.orgId,
     status: query.status ?? 'SUBMITTED',
     restrictToTutorId: a.role === 'TUTOR' ? a.userId : undefined
-  });
+  };
+  const paged = query.page !== undefined || query.pageSize !== undefined;
+  const pageSize = paged ? (query.pageSize ?? OTJ_QUEUE_DEFAULT_PAGE_SIZE) : OTJ_QUEUE_CAP;
+  const page = paged ? (query.page ?? 1) : 1;
+  const [rows, total] = await Promise.all([
+    paged
+      ? listOtjLogQueue(scope, undefined, { limit: pageSize, offset: (page - 1) * pageSize })
+      : listOtjLogQueue(scope),
+    countOtjLogQueue(scope)
+  ]);
+  return { rows, total, page, pageSize };
 }

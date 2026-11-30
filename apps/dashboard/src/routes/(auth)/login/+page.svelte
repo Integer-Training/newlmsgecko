@@ -9,6 +9,7 @@
   import { resolve } from '$app/paths';
   import { capturePosthogEvent } from '$lib/utils/services/posthog';
   import { globalStore } from '$lib/utils/store/app';
+  import { safeRedirect } from '$lib/utils/functions/routes/needsPasswordChange';
   import * as Field from '@cio/ui/base/field';
   import { Input } from '@cio/ui/base/input';
   import { Password } from '@cio/ui/custom/password';
@@ -107,7 +108,8 @@
             }
 
             const redirect = redirectUrl || '/';
-            window.location.href = redirect.startsWith('/') ? redirect : `/?redirect=${encodeURIComponent(redirect)}`;
+            // Same-origin relative paths only: '//host' and '/\host' would leave the site (open redirect).
+            window.location.href = safeRedirect(redirect) ?? '/';
           }
         }
       );

@@ -1,5 +1,6 @@
 import { page } from '$app/state';
-import { enrolmentsApi } from '../../api/enrolments.svelte';
+import { enrolmentsApi, type Portfolio } from '../../api/enrolments.svelte';
+import { peekPortfolio } from '../../stores/portfolio.svelte';
 
 // Gecko Apprenticeships — breadcrumb data for the workspace layout (admin + tutor). The layout builds the trail from
 // the URL; the names it cannot know (learner, qualification, unit) come from here. Pages/routes either call
@@ -34,16 +35,23 @@ class WorkspaceCrumbs {
     this.#req++;
   }
 
-  /** Resolve names for the learner / qualification / unit in the URL (one portfolio GET, cached per id). */
+  /**
+   * Resolve names for the learner / qualification / unit in the URL, cached per id. Names come from a portfolio a page
+   * store already holds when there is one; otherwise one portfolio GET (shared with the page's own request when both
+   * start together).
+   */
   async load(ids: { learnerEnrolmentId?: string; qualEnrolmentId?: string; unitId?: string }) {
     const id = ids.qualEnrolmentId || ids.learnerEnrolmentId;
     if (!id) return;
     const req = ++this.#req;
     let hit = this.#cache.get(id);
     if (!hit) {
-      const res = await enrolmentsApi.getPortfolio(id);
-      if (req !== this.#req || !res.ok) return;
-      const p = res.data;
+      let p: Portfolio | null = peekPortfolio(id);
+      if (!p) {
+        const res = await enrolmentsApi.getPortfolio(id);
+        if (req !== this.#req || !res.ok) return;
+        p = res.data;
+      }
       const units: Record<string, string> = {};
       for (const q of p.qualifications ?? []) for (const u of q.units) units[u.id] = u.title;
       hit = { learner: p.learner.name, qualification: p.programme.title, units };

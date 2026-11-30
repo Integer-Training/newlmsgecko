@@ -4,16 +4,17 @@ import { computeRowProgress, gatewayUnitCounts, overallRowStatus } from '@api/se
 import { ensureOnboardingTypes } from '@api/services/apprenticeship/onboarding';
 import { requireAuthed } from '@api/services/apprenticeship/access';
 import { todayIso } from '@api/services/apprenticeship/progress';
+import { env } from '@cio/core/config/env';
+import { logRedisUnavailableOnce, redis } from '@cio/core/utils/redis/redis';
 import type { Actor } from '@cio/db/actor';
 import {
   countEvidenceByStatus,
   countIqaOpen,
+  countSubmittedEvidence,
   countTasksByStatus,
   getApprSettings,
-  listEnrolmentRows,
-  listLinkedUnitCounts,
-  listOverdueTasks,
-  listOverdueTasksByType
+  listOverdueTasksByType,
+  listSummaryRows
 } from '@cio/db/queries/apprenticeship';
 import type { ApprProgressStatus } from '@cio/utils/constants/apprenticeship';
 import { addDays, isReviewOverdue, toDayNumber } from '@cio/utils/functions/apprenticeship-progress';
@@ -21,8 +22,9 @@ import type { SummaryQueryInput } from '@cio/utils/validation/apprenticeship';
 
 // Gecko Apprenticeships — the Summary dashboard. ADMIN → the whole org, TUTOR → only learners in their reach (named
 // tutor OR programme tutor); everyone else 403. Learner / OTJ / review / gateway / onboarding numbers are derived from
-// the SAME rows and rules as the learners table (listEnrolmentRows + computeRowProgress + buildGatewayView), so the
-// tiles always equal what the lists show; that is one org-sized (tutor-sized) statement, not a per-learner loop. Tasks,
+// the SAME rows and rules as the learners table (listSummaryRows = listEnrolmentRows' rows with only the columns the
+// tiles need, + computeRowProgress + buildGatewayView), so the tiles always equal what the lists show; that is one
+// org-sized (tutor-sized) statement, not a per-learner loop. Tasks,
 // evidence and IQA are small GROUP BY counts. A CLOSED (withdrawn) apprenticeship is excluded everywhere (the list default
 // state is 'active' and the count queries skip it); finished learners fall in the COMPLETE bucket and are excluded from the
 // OTJ split (their target is done).
@@ -59,13 +61,12 @@ export async function getSummary(actor: Actor, query: SummaryQueryInput, now: Da
   await ensureOnboardingTypes(a.orgId);
 
   const [rows, settings, evidenceByStatus, taskByStatus, overdue, iqa] = await Promise.all([
-    listEnrolmentRows({ ...scope, state: 'active', today }),
+    listSummaryRows(scope),
     getApprSettings(a.orgId),
     countEvidenceByStatus(scope),
     countTasksByStatus(scope),
-    query.type
-      ? listOverdueTasksByType(scope, today, { limit: LIST_MAX, offset: 0 })
-      : listOverdueTasks(scope, today, { limit: LIST_MAX, offset: 0 }),
+    // Same rows / order / total as listOverdueTasks for the columns used here (the type filter is optional).
+    listOverdueTasksByType(scope, today, { limit: LIST_MAX, offset: 0 }),
     countIqaOpen({
       organizationId: a.orgId,
       programmeId: query.programmeId,
@@ -74,8 +75,8 @@ export async function getSummary(actor: Actor, query: SummaryQueryInput, now: Da
     })
   ]);
 
-  // A linked pair is ONE row (the carrier), so every tile counts it once; its gateway counts units across BOTH halves.
-  const linkedUnits = await listLinkedUnitCounts(rows.filter((r) => r.linked).map((r) => r.id));
+  // A linked pair is ONE row (the carrier), so every tile counts it once; its gateway counts units across BOTH halves
+  // (the component's units ride on the row: what listLinkedUnitCounts returned for that carrier).
   const byStatus: Record<ApprProgressStatus, number> = { ON_TARGET: 0, BEHIND: 0, CONCERN: 0, NOT_SET: 0, COMPLETE: 0 };
   const otjByStatus: Record<OtjStatus, number> = { ON_TARGET: 0, BEHIND: 0, CONCERN: 0, NOT_SET: 0 };
   const gateway = { ready: 0, atGateway: 0, epaBooked: 0, achieved: 0, epaFailed: 0 };
@@ -97,7 +98,10 @@ export async function getSummary(actor: Actor, query: SummaryQueryInput, now: Da
     minutesTarget += p.otjTargetMinutes ?? 0;
     if (r.onboarding && Number(r.onboarding.approved) < Number(r.onboarding.required)) onboardingIncomplete += 1;
 
-    const units = gatewayUnitCounts(r, linkedUnits.get(r.id));
+    const units = gatewayUnitCounts(
+      r,
+      r.linked ? { total: r.linkedUnitsTotal, complete: r.linkedUnitsComplete } : undefined
+    );
     const stage = buildGatewayView({
       checklist: resolveChecklist(r.gatewayChecklist),
       manual: r.gatewayItems,
@@ -176,4 +180,42 @@ export async function getSummary(actor: Actor, query: SummaryQueryInput, now: Da
     onboardingIncomplete,
     iqa
   };
+}
+
+/** Seconds a To mark badge count is reused per actor (the badge is a hint; the To mark page itself is always live). */
+export const TO_MARK_COUNT_TTL_SECONDS = 30;
+
+/**
+ * The To mark badge alone: the same number as getSummary(actor, {}).toMark (SUBMITTED evidence, closed apprenticeships
+ * excluded; ADMIN → the org, TUTOR → their reach; everyone else 403) without building the whole summary. Cached in
+ * Redis for TO_MARK_COUNT_TTL_SECONDS per org + role + user; Redis down or unset → straight from the database.
+ */
+export async function getToMarkCount(actor: Actor) {
+  const a = requireAuthed(actor);
+  if (a.role !== 'ADMIN' && a.role !== 'TUTOR') {
+    throw new AppError('You do not have access to this action', ErrorCodes.FORBIDDEN, 403);
+  }
+  const isTutor = a.role === 'TUTOR';
+  const key = `appr:tomark:${a.orgId}:${a.role}:${a.userId}`;
+  if (env.REDIS_URL && redis.isReady) {
+    try {
+      const raw = await redis.get(key);
+      const cached = raw === null || raw === undefined ? NaN : Number(raw);
+      if (Number.isInteger(cached) && cached >= 0) return { count: cached };
+    } catch (error) {
+      logRedisUnavailableOnce('Redis get failed for To mark count cache, using database', error);
+    }
+  }
+  const count = await countSubmittedEvidence({
+    organizationId: a.orgId,
+    restrictToTutorId: isTutor ? a.userId : undefined
+  });
+  if (env.REDIS_URL && redis.isReady) {
+    try {
+      await redis.setEx(key, TO_MARK_COUNT_TTL_SECONDS, String(count));
+    } catch (error) {
+      logRedisUnavailableOnce('Redis set failed for To mark count cache, continuing', error);
+    }
+  }
+  return { count };
 }

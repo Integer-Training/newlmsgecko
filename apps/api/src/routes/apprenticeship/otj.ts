@@ -25,14 +25,20 @@ import * as z from 'zod';
 // staff-only); the service scopes every call through access.ts (tutor reach incl. the linked pair, learner = own) and
 // owns the status rules. Mounted at /apprenticeship, so the paths below are full: /enrolments/:id/otj, /otj-logs/:logId.
 const requireApprMember = requireRole('ADMIN', 'TUTOR', 'LEARNER');
-const ZQueueQuery = z.object({ status: z.enum(['SUBMITTED', 'VALIDATED', 'REJECTED']).default('SUBMITTED') });
+// page / pageSize are optional: without them the queue returns its first 500 rows as before. `data` stays the row array
+// either way; total / page / pageSize ride alongside it so older clients keep working.
+const ZQueueQuery = z.object({
+  status: z.enum(['SUBMITTED', 'VALIDATED', 'REJECTED']).default('SUBMITTED'),
+  page: z.coerce.number().int().min(1).optional(),
+  pageSize: z.coerce.number().int().min(1).max(100).optional()
+});
 const ZLogIdParam = z.object({ logId: z.uuid() });
 
 export const otjRouter = new Hono()
   .get('/otj-logs', requireStaff, zValidator('query', ZQueueQuery), async (c) => {
     try {
-      const data = await listOtjQueue(c.get('actor') as Actor, c.req.valid('query'));
-      return c.json({ success: true, data }, 200);
+      const { rows, total, page, pageSize } = await listOtjQueue(c.get('actor') as Actor, c.req.valid('query'));
+      return c.json({ success: true, data: rows, total, page, pageSize }, 200);
     } catch (error) {
       return handleError(c, error, 'Failed to load the off-the-job queue');
     }

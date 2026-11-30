@@ -12,7 +12,7 @@
   import QualificationCard from '../components/overview/qualification-card.svelte';
   import StatusBreakdown from '../components/overview/status-breakdown.svelte';
   import AchievedPanel from '../components/overview/achieved-panel.svelte';
-  import { PortfolioStore } from '../stores/portfolio.svelte';
+  import { sharedPortfolioStore } from '../stores/portfolio.svelte';
   import ProgressBar from '../components/shared/progress-bar.svelte';
   import StatusChip from '../components/shared/status-chip.svelte';
   import PdfDownloadButton from '../components/shared/pdf-download-button.svelte';
@@ -24,12 +24,13 @@
   }
   let { enrolmentId }: Props = $props();
 
+  // Shared with the other apprentice pages (reused on navigation); this page shows evidence, tasks, reviews, overview.
   // svelte-ignore state_referenced_locally
-  const store = new PortfolioStore(enrolmentId);
+  const store = sharedPortfolioStore(enrolmentId, { parts: ['evidence', 'tasks', 'reviews', 'overview'] });
   const BASE = '/lms/apprenticeship';
 
   onMount(() => {
-    store.load();
+    void store.ensure();
     void apprenticeShell.refreshOnboardingBadge(enrolmentId);
   });
 

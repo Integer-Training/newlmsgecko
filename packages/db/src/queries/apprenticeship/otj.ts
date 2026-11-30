@@ -145,25 +145,46 @@ export async function getEvidenceProgrammeTitles(evidenceIds: string[], client: 
 
 export const OTJ_QUEUE_CAP = 500;
 
-/**
- * Cross-learner queue of log entries in a status (oldest first, capped). Admin = whole org; with `restrictToTutorId` only
- * learners that tutor reaches (named, programme tutor, or the linked half of a pair — judged on the carrier's programme).
- */
-export async function listOtjLogQueue(
-  scope: { organizationId: string; status: string; restrictToTutorId?: string },
-  client: DbOrTxClient = db
-) {
+export type OtjQueueScope = { organizationId: string; status: string; restrictToTutorId?: string };
+
+/** The queue's WHERE (shared by the page and the count so they always agree). Needs the appr_enrolment join. */
+function otjQueueConditions(scope: OtjQueueScope) {
   const conditions: (SQL | undefined)[] = [eq(log.organizationId, scope.organizationId), eq(log.status, scope.status)];
   if (scope.restrictToTutorId) {
     conditions.push(
       tutorReachSql('"appr_otj_log"."learner_id"', '"appr_enrolment"."programme_id"', scope.restrictToTutorId)
     );
   }
+  return and(...conditions);
+}
+
+/** How many log entries the queue holds in total (same joins and filters as listOtjLogQueue, no limit). */
+export async function countOtjLogQueue(scope: OtjQueueScope, client: DbOrTxClient = db): Promise<number> {
+  const [row] = await client
+    .select({ n: sql<number>`count(*)::int` })
+    .from(log)
+    .innerJoin(schema.apprEnrolment, eq(schema.apprEnrolment.id, log.enrolmentId))
+    .innerJoin(schema.apprProgramme, eq(schema.apprProgramme.id, schema.apprEnrolment.programmeId))
+    .where(otjQueueConditions(scope));
+  return Number(row?.n ?? 0);
+}
+
+/**
+ * Cross-learner queue of log entries in a status (oldest first, then id — a stable total order, so pages never overlap).
+ * Admin = whole org; with `restrictToTutorId` only learners that tutor reaches (named, programme tutor, or the linked half
+ * of a pair — judged on the carrier's programme). `paging` defaults to the first OTJ_QUEUE_CAP rows (the old behaviour).
+ */
+export async function listOtjLogQueue(
+  scope: OtjQueueScope,
+  client: DbOrTxClient = db,
+  paging: { limit: number; offset: number } = { limit: OTJ_QUEUE_CAP, offset: 0 }
+) {
   const rows = await client
     .select({
       id: log.id,
       enrolmentId: log.enrolmentId,
       learnerId: log.learnerId,
+      programmeId: schema.apprEnrolment.programmeId,
       learnerName: sql<
         string | null
       >`coalesce(nullif((select u.name from "user" u where u.id = ${log.learnerId}), ''), (select p.fullname from profile p where p.id = ${log.learnerId}))`,
@@ -181,8 +202,9 @@ export async function listOtjLogQueue(
     .from(log)
     .innerJoin(schema.apprEnrolment, eq(schema.apprEnrolment.id, log.enrolmentId))
     .innerJoin(schema.apprProgramme, eq(schema.apprProgramme.id, schema.apprEnrolment.programmeId))
-    .where(and(...conditions))
+    .where(otjQueueConditions(scope))
     .orderBy(asc(log.createdAt), asc(log.id))
-    .limit(OTJ_QUEUE_CAP);
+    .limit(paging.limit)
+    .offset(paging.offset);
   return rows;
 }

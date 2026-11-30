@@ -3,6 +3,7 @@ import { BaseApi } from '$lib/utils/services/api/base.svelte';
 import { snackbar } from '$features/ui/snackbar/store';
 import type { ApprProgrammeType } from '@cio/utils/constants/apprenticeship';
 import { call } from './call';
+import { getSettingsShared } from './evidence.svelte';
 
 // Gecko Apprenticeships admin client: programme catalogue, structure CRUD, CSV import, org settings + evidence types.
 // Every route is requireAdmin server-side; this client just drives the UI.
@@ -434,7 +435,8 @@ class ProgrammesApi extends BaseApi {
   async loadSettings() {
     this.loadError = null;
     return this.execute<typeof classroomio.apprenticeship.settings.$get>({
-      requestFn: () => classroomio.apprenticeship.settings.$get(),
+      // Shared with any settings request started at the same moment (e.g. evidenceApi.loadTypes).
+      requestFn: () => getSettingsShared(),
       logContext: 'loading apprenticeship settings',
       onSuccess: (result) => {
         const data = result.data as unknown as { settings: ApprSettings; evidenceTypes: EvidenceType[] };

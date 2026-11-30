@@ -46,6 +46,12 @@ export interface EnrolmentListScope {
   restrictToLearnerId?: string;
   /** 'YYYY-MM-DD' used for the overdue-task count (default: today, UTC). */
   today?: string;
+  /**
+   * Paged mode (the learners table). When set, a LEAN query first reads the cheap columns of every matching row
+   * (same filters, same name order), `pick` chooses the ids to return (in order: the page), and only those rows get the
+   * expensive per-row columns. Absent: every matching row with every column (the Summary).
+   */
+  pick?: (keys: EnrolmentListKey[]) => string[] | Promise<string[]>;
 }
 
 export interface ApprNextReviewRef {
@@ -88,10 +94,84 @@ const linkedOf = sql<ApprLinkedRowRef | null>`(select json_build_object('id', lc
   from appr_enrolment lc join appr_programme lp on lp.id = lc.programme_id
   where lc.primary_enrolment_id = ${sql.raw('"appr_enrolment"."id"')} limit 1)`;
 
+/** The cheap per-row columns the learners table needs to filter, count, rank and page (no per-row aggregates). */
+export interface EnrolmentListKey {
+  id: string;
+  learnerName: string;
+  startDate: string | null;
+  plannedEndDate: string | null;
+  contractedHoursWeek: number | null;
+  otjTargetMinutesOverride: number | null;
+  actualPct: number | null;
+  otjMinutes: number;
+  withdrawnAt: string | null;
+  /** The linked component's status inputs (same JSON values as `linked` on the full row), or null when standalone. */
+  linked: {
+    startDate: string | null;
+    plannedEndDate: string | null;
+    actualPct: number | null;
+    withdrawnAt: string | null;
+  } | null;
+}
+
+// Lean linked component: only what the roll-up status and the BOTH filter read (same values as linkedOf).
+const linkedKeyOf = sql<EnrolmentListKey['linked']>`(select json_build_object('startDate', lc.start_date,
+  'plannedEndDate', lc.planned_end_date, 'actualPct', lc.actual_pct, 'withdrawnAt', lc.withdrawn_at)
+  from appr_enrolment lc where lc.primary_enrolment_id = ${sql.raw('"appr_enrolment"."id"')} limit 1)`;
+
 /**
  * The learners table: one row per APPRENTICESHIP — a linked pair is folded into its carrier (components are not rows;
- * the carrier row gains `linked`). Every matching enrolment of the org with learner, programme, tutors and cache columns. ONE statement. */
+ * the carrier row gains `linked`). Every matching enrolment of the org with learner, programme, tutors and cache columns.
+ * Without `scope.pick`: ONE statement over every matching row. With `scope.pick` (paged): a lean statement over every
+ * matching row (cheap columns, same filters + order), then the full columns for the picked ids only, in picked order.
+ */
 export async function listEnrolmentRows(scope: EnrolmentListScope, client: DbOrTxClient = db) {
+  const e = schema.apprEnrolment;
+  const today = scope.today ?? new Date().toISOString().slice(0, 10);
+  const conditions = enrolmentListConditions(scope);
+  if (!scope.pick) {
+    return client
+      .select(enrolmentListColumns(today))
+      .from(e)
+      .innerJoin(schema.profile, eq(schema.profile.id, e.learnerId))
+      .innerJoin(schema.apprProgramme, eq(schema.apprProgramme.id, e.programmeId))
+      .where(and(...conditions))
+      .orderBy(asc(profileDisplayName));
+  }
+
+  const keys = await client
+    .select({
+      id: e.id,
+      learnerName: profileDisplayName,
+      startDate: e.startDate,
+      plannedEndDate: e.plannedEndDate,
+      contractedHoursWeek: e.contractedHoursWeek,
+      otjTargetMinutesOverride: e.otjTargetMinutesOverride,
+      actualPct: e.actualPct,
+      otjMinutes: e.otjMinutes,
+      withdrawnAt: e.withdrawnAt,
+      linked: linkedKeyOf
+    })
+    .from(e)
+    .innerJoin(schema.profile, eq(schema.profile.id, e.learnerId))
+    .innerJoin(schema.apprProgramme, eq(schema.apprProgramme.id, e.programmeId))
+    .where(and(...conditions))
+    .orderBy(asc(profileDisplayName));
+  const ids = await scope.pick(keys as EnrolmentListKey[]);
+  if (ids.length === 0) return [];
+  const rows = await client
+    .select(enrolmentListColumns(today))
+    .from(e)
+    .innerJoin(schema.profile, eq(schema.profile.id, e.learnerId))
+    .innerJoin(schema.apprProgramme, eq(schema.apprProgramme.id, e.programmeId))
+    // The ids came from the scoped lean read; the org guard stays as defence in depth.
+    .where(and(eq(e.organizationId, scope.organizationId), inArray(e.id, ids)));
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  return ids.map((id) => byId.get(id)).filter((r): r is (typeof rows)[number] => !!r);
+}
+
+/** The WHERE of the learners table (shared by the full and the lean read so they can never drift). */
+function enrolmentListConditions(scope: EnrolmentListScope): (SQL | undefined)[] {
   const e = schema.apprEnrolment;
   const conditions: (SQL | undefined)[] = [eq(e.organizationId, scope.organizationId), isNull(e.primaryEnrolmentId)];
   const ownId = sql.raw('"appr_enrolment"."id"');
@@ -139,48 +219,48 @@ export async function listEnrolmentRows(scope: EnrolmentListScope, client: DbOrT
     const term = `%${scope.search.replace(/[\\%_]/g, '\\$&')}%`;
     conditions.push(or(ilike(profileDisplayName, term), ilike(schema.profile.email, term)));
   }
-  return client
-    .select({
-      id: e.id,
-      programmeId: e.programmeId,
-      programmeTitle: schema.apprProgramme.title,
-      programmeType: schema.apprProgramme.type,
-      linked: linkedOf,
-      learnerId: e.learnerId,
-      learnerName: profileDisplayName,
-      learnerEmail: schema.profile.email,
-      startDate: e.startDate,
-      plannedEndDate: e.plannedEndDate,
-      contractedHoursWeek: e.contractedHoursWeek,
-      otjTargetMinutesOverride: e.otjTargetMinutesOverride,
-      achievedAt: e.achievedAt,
-      withdrawnAt: e.withdrawnAt,
-      withdrawalReason: e.withdrawalReason,
-      actualPct: e.actualPct,
-      otjMinutes: e.otjMinutes,
-      submittedCount: e.submittedCount,
-      acceptedCount: e.acceptedCount,
-      referredCount: e.referredCount,
-      tutors: tutorsOf,
-      onboarding: onboardingCountsSql(),
-      overdueTaskCount: overdueTaskCountOf(scope.today ?? new Date().toISOString().slice(0, 10)),
-      nextReview: nextReviewOf,
-      glhMinutes: e.glhMinutes,
-      glhTargetMinutes: glhTargetOf,
-      unitsTotal: unitsTotalOf,
-      unitsComplete: unitsCompleteOf,
-      gatewayItems: e.gatewayItems,
-      gatewayPassedAt: e.gatewayPassedAt,
-      epaBookedDate: e.epaBookedDate,
-      epaResult: e.epaResult,
-      epaResultDate: e.epaResultDate,
-      gatewayChecklist: schema.apprProgramme.gatewayChecklist
-    })
-    .from(e)
-    .innerJoin(schema.profile, eq(schema.profile.id, e.learnerId))
-    .innerJoin(schema.apprProgramme, eq(schema.apprProgramme.id, e.programmeId))
-    .where(and(...conditions))
-    .orderBy(asc(profileDisplayName));
+  return conditions;
+}
+
+/** Every column of a learners-table row (the expensive correlated ones included). */
+function enrolmentListColumns(today: string) {
+  const e = schema.apprEnrolment;
+  return {
+    id: e.id,
+    programmeId: e.programmeId,
+    programmeTitle: schema.apprProgramme.title,
+    programmeType: schema.apprProgramme.type,
+    linked: linkedOf,
+    learnerId: e.learnerId,
+    learnerName: profileDisplayName,
+    learnerEmail: schema.profile.email,
+    startDate: e.startDate,
+    plannedEndDate: e.plannedEndDate,
+    contractedHoursWeek: e.contractedHoursWeek,
+    otjTargetMinutesOverride: e.otjTargetMinutesOverride,
+    achievedAt: e.achievedAt,
+    withdrawnAt: e.withdrawnAt,
+    withdrawalReason: e.withdrawalReason,
+    actualPct: e.actualPct,
+    otjMinutes: e.otjMinutes,
+    submittedCount: e.submittedCount,
+    acceptedCount: e.acceptedCount,
+    referredCount: e.referredCount,
+    tutors: tutorsOf,
+    onboarding: onboardingCountsSql(),
+    overdueTaskCount: overdueTaskCountOf(today),
+    nextReview: nextReviewOf,
+    glhMinutes: e.glhMinutes,
+    glhTargetMinutes: glhTargetOf,
+    unitsTotal: unitsTotalOf,
+    unitsComplete: unitsCompleteOf,
+    gatewayItems: e.gatewayItems,
+    gatewayPassedAt: e.gatewayPassedAt,
+    epaBookedDate: e.epaBookedDate,
+    epaResult: e.epaResult,
+    epaResultDate: e.epaResultDate,
+    gatewayChecklist: schema.apprProgramme.gatewayChecklist
+  };
 }
 
 // The other half of a linked pair (component <-> carrier) as one JSON object, or null when standalone.

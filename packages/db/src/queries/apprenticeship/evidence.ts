@@ -1,9 +1,9 @@
 import * as schema from '@db/schema';
 
 import { and, asc, db, desc, eq, inArray, or, sql, type DbOrTxClient, type SQL } from '@db/drizzle';
-import { tutorReachSql, tutorsDisplaySql } from './tutors';
+import { tutorsDisplaySql } from './tutors';
 import { profileDisplayName } from './names';
-import { apprenticeshipClosedByLearnerSql } from './withdrawn';
+import { openApprenticeshipByLearnerSql, tutorReachInSql } from './summary';
 
 // Gecko Apprenticeships — evidence reads/writes. No access control here: services resolve the actor and the enrolment
 // first. Writes take the transaction client so the status/mapping change and the progress recompute land together.
@@ -290,7 +290,14 @@ export interface ToMarkScope {
   restrictToTutorId?: string;
 }
 
-/** The marking queue: SUBMITTED evidence, oldest first, one page (+ total via a window count). */
+/**
+ * The marking queue: SUBMITTED evidence, oldest first, one page. Every row carries `total` (all matching rows), as
+ * before; it now comes from a separate lean count over the same FROM/WHERE instead of `count(*) over()`, which pushed
+ * all ~175k SUBMITTED rows through a WindowAgg to return 25 (D1-03); it runs in parallel with the page. An empty page
+ * returns [] (total 0), exactly as the window form did. The page's ids are picked first by a lean ordered subquery, so
+ * the per-row display subqueries (tutors, criteria count, task, resource) run for the 25 page rows only — with OFFSET
+ * on the full select they also ran for every skipped row (seconds on deep pages).
+ */
 export async function listToMark(
   scope: ToMarkScope,
   page: { limit: number; offset: number },
@@ -300,8 +307,8 @@ export async function listToMark(
   const conditions: (SQL | undefined)[] = [
     eq(ev.organizationId, scope.organizationId),
     eq(ev.status, 'SUBMITTED'),
-    // A withdrawn (closed) apprenticeship has nothing left to mark.
-    sql`not (${apprenticeshipClosedByLearnerSql('"appr_evidence"."learner_id"', '"appr_evidence"."programme_id"')})`
+    // A withdrawn (closed) apprenticeship has nothing left to mark (set-based anti-join form of the closed rule).
+    openApprenticeshipByLearnerSql('"appr_evidence"."learner_id"', '"appr_evidence"."programme_id"')
   ];
   if (scope.programmeId) {
     // Home programme, or mapped to one of its criteria (evidence homed on the other half of a pair shows in both queues).
@@ -316,10 +323,30 @@ export async function listToMark(
   }
   if (scope.restrictToTutorId) {
     conditions.push(
-      tutorReachSql('"appr_evidence"."learner_id"', '"appr_evidence"."programme_id"', scope.restrictToTutorId)
+      tutorReachInSql('"appr_evidence"."learner_id"', '"appr_evidence"."programme_id"', scope.restrictToTutorId)
     );
   }
-  return client
+  const where = and(...conditions);
+  // Same FROM / inner joins / WHERE / ORDER as the old single statement: the inner joins drop evidence whose learner
+  // profile or programme is gone, before paging.
+  const pageIds = client
+    .select({ pid: sql<string>`${ev.id}`.as('pid') })
+    .from(ev)
+    .innerJoin(schema.profile, eq(schema.profile.id, ev.learnerId))
+    .innerJoin(schema.apprProgramme, eq(schema.apprProgramme.id, ev.programmeId))
+    .where(where)
+    .orderBy(asc(ev.createdAt), asc(ev.id))
+    .limit(page.limit)
+    .offset(page.offset)
+    .as('tm_page');
+  // The evidence-type join is a LEFT join on a unique (org, key) pair, so it cannot change the count and is left out.
+  const countQuery = client
+    .select({ n: sql<number>`count(*)::int` })
+    .from(ev)
+    .innerJoin(schema.profile, eq(schema.profile.id, ev.learnerId))
+    .innerJoin(schema.apprProgramme, eq(schema.apprProgramme.id, ev.programmeId))
+    .where(where);
+  const rowsQuery = client
     .select({
       id: ev.id,
       title: ev.title,
@@ -341,20 +368,21 @@ export async function listToMark(
         '"appr_evidence"."learner_id"',
         '"appr_evidence"."programme_id"',
         '"appr_evidence"."organization_id"'
-      ),
-      total: sql<number>`count(*) over()::int`
+      )
     })
     .from(ev)
+    .innerJoin(pageIds, eq(pageIds.pid, ev.id))
     .innerJoin(schema.profile, eq(schema.profile.id, ev.learnerId))
     .innerJoin(schema.apprProgramme, eq(schema.apprProgramme.id, ev.programmeId))
     .leftJoin(
       schema.apprEvidenceType,
       and(eq(schema.apprEvidenceType.organizationId, ev.organizationId), eq(schema.apprEvidenceType.key, ev.typeKey))
     )
-    .where(and(...conditions))
-    .orderBy(asc(ev.createdAt), asc(ev.id))
-    .limit(page.limit)
-    .offset(page.offset);
+    .orderBy(asc(ev.createdAt), asc(ev.id));
+  const [rows, counted] = await Promise.all([rowsQuery, countQuery]);
+  if (rows.length === 0) return [];
+  const total = Number(counted[0]?.n ?? 0);
+  return rows.map((r) => ({ ...r, total }));
 }
 
 /**

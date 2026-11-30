@@ -7,7 +7,7 @@
   import * as Page from '@cio/ui/base/page';
   import { Button } from '@cio/ui/base/button';
   import { Skeleton } from '@cio/ui/base/skeleton';
-  import { PortfolioStore } from '../stores/portfolio.svelte';
+  import { sharedPortfolioStore, type PortfolioPart } from '../stores/portfolio.svelte';
   import UnitsTab from '../components/portfolio/units-tab.svelte';
   import CriteriaGrid from '../components/portfolio/criteria-grid.svelte';
   import EvidenceTab from '../components/portfolio/evidence-tab.svelte';
@@ -24,11 +24,22 @@
   }
   let { enrolmentId, section, title }: Props = $props();
 
+  // The lists each section renders (tasks everywhere: the evidence sheet and criterion popovers use them).
+  const PARTS: Record<Section, PortfolioPart[]> = {
+    units: ['tasks'],
+    evidence: ['evidence', 'tasks'],
+    tasks: ['tasks'],
+    reviews: ['reviews', 'tasks'],
+    otj: ['glh', 'tasks'],
+    gateway: ['tasks']
+  };
+
+  // Shared with the other apprentice pages (reused on navigation).
   // svelte-ignore state_referenced_locally
-  const store = new PortfolioStore(enrolmentId);
+  const store = sharedPortfolioStore(enrolmentId, { parts: PARTS[section] });
 
   onMount(() => {
-    store.load();
+    void store.ensure();
   });
 
   // Same set the portfolio page passes to the evidence sheet (criteria already met).

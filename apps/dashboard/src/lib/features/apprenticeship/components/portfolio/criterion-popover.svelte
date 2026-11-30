@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { Snippet } from 'svelte';
+  import { untrack, type Snippet } from 'svelte';
   import * as Dialog from '@cio/ui/base/dialog';
   import * as Tabs from '@cio/ui/base/tabs';
   import { Input } from '@cio/ui/base/input';
@@ -48,7 +48,8 @@
     store.version;
     if (!open) return;
     let cancelled = false;
-    loading = items.length === 0;
+    // Read without tracking: the response below writes `items`, which would otherwise re-run this effect forever.
+    loading = untrack(() => items.length === 0);
     evidenceApi.forCriterion(criterionId, enrolmentId ?? store.enrolmentId).then((res) => {
       if (cancelled) return;
       loading = false;

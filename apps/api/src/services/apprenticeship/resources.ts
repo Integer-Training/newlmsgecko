@@ -15,6 +15,7 @@ import { recordAudit } from '@cio/db/audit';
 import { runInTransaction } from '@cio/db/drizzle';
 import {
   countEvidenceForResource,
+  countEvidenceForResources,
   countResourcesByScope,
   deleteResource,
   filterUploadKeysInOrg,
@@ -165,9 +166,10 @@ export async function listProgrammeResources(
     status,
     kind: query.kind
   });
-  const counts = await Promise.all(items.map((i) => countEvidenceForResource(i.id)));
+  // One grouped count for the whole page (was one count query per resource).
+  const counts = await countEvidenceForResources(items.map((i) => i.id));
   return {
-    resources: items.map((i, idx) => shapeResource(i, counts[idx])),
+    resources: items.map((i) => shapeResource(i, counts.get(i.id) ?? 0)),
     counts: await countResourcesByScope(programme.id, a.orgId)
   };
 }

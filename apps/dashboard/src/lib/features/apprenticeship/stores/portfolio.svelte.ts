@@ -1,6 +1,8 @@
 import { get } from 'svelte/store';
+import { browser } from '$app/environment';
 import type { ApprProgrammeType } from '@cio/utils/constants/apprenticeship';
 import { isOrgTeamMember } from '$lib/utils/store/org';
+import { profile } from '$lib/utils/store/user';
 import { snackbar } from '$features/ui/snackbar/store';
 import { enrolmentsApi, type EnrolmentUpdateBody, type Portfolio, type UnitDatesBody } from '../api/enrolments.svelte';
 import type { CallResult } from '../api/call';
@@ -10,6 +12,9 @@ import { gatewayApi, type GlhLog } from '../api/gateway.svelte';
 import { reviewsApi, type ReviewItem } from '../api/reviews.svelte';
 import { tasksApi, type TaskItem } from '../api/tasks.svelte';
 import { evidenceApi, type EvidenceListItem, type PickerQualification } from '../api/evidence.svelte';
+import { ALL_PARTS, SCOPED_PARTS, createLru, planFetch, type FetchKey, type PortfolioPart } from './portfolio-cache';
+
+export type { PortfolioPart } from './portfolio-cache';
 
 /** The portfolio payload plus the Deploy 2 additions (`programme.type`, `linked`); both absent on an older API. */
 export type PortfolioView = Portfolio & { programme: { type?: ApprProgrammeType }; linked?: PortfolioLinked | null };
@@ -27,6 +32,11 @@ export interface PortfolioStoreOptions {
    * a component id resolves to its carrier, and the paired enrolment is loaded alongside it.
    */
   scoped?: boolean;
+  /**
+   * The learner-level lists this page shows (default: all of them, as before). load() / refresh() / ensure() fetch
+   * the portfolio payload(s) plus only these, so a page never downloads lists it does not render.
+   */
+  parts?: readonly PortfolioPart[];
 }
 
 const okOf = <T>(data: T): CallResult<T> => ({ ok: true, data });
@@ -46,17 +56,19 @@ export class PortfolioStore {
   readonly scoped: boolean;
   /** The id every learner-level call uses: the carrier once resolved (same as requestedId when not paired). */
   enrolmentId: string;
-  data = $state<PortfolioView | null>(null);
+  // The big payloads are only ever replaced whole (never mutated in place), so they are not deep-proxied.
+  data = $state.raw<PortfolioView | null>(null);
   /** The other enrolment of the pair (null when standalone or scoped). */
-  pair = $state<PortfolioView | null>(null);
+  pair = $state.raw<PortfolioView | null>(null);
   /**
    * Scoped pages only: the other qualification's portfolio, loaded just so the evidence picker offers both
    * qualifications. It never changes which evidence / tasks the page lists or which portfolios the page shows.
+   * Fetched lazily, when the evidence sheet first opens.
    */
-  pickerPair = $state<PortfolioView | null>(null);
+  pickerPair = $state.raw<PortfolioView | null>(null);
   overview = $state<OverviewPayload | null>(null);
   overviewError = $state<string | null>(null);
-  evidence = $state<EvidenceListItem[]>([]);
+  evidence = $state.raw<EvidenceListItem[]>([]);
   tasks = $state<TaskItem[]>([]);
   reviews = $state<ReviewItem[]>([]);
   tasksError = $state<string | null>(null);
@@ -95,9 +107,17 @@ export class PortfolioStore {
   /** The portfolio tab to show (a notification deep-links with ?tab=tasks|reviews; the header chips jump too). */
   tab = $state('overview');
 
-  #reqId = 0;
+  /** The lists the current page shows (see PortfolioStoreOptions.parts). */
+  parts: PortfolioPart[];
+
   #resolved = false;
+  #resolving: Promise<CallResult<PortfolioView>> | null = null;
   #pairId: string | null = null;
+  /** When each request last succeeded, and a sequence per request so only the newest response is applied. */
+  #loadedAt = new Map<FetchKey, number>();
+  #seq = new Map<FetchKey, number>();
+  #pickerSeq = 0;
+  #pickerStale = true;
 
   constructor(enrolmentId: string, opts: PortfolioStoreOptions = {}) {
     this.requestedId = enrolmentId;
@@ -105,6 +125,27 @@ export class PortfolioStore {
     this.selectedQualId = enrolmentId;
     this.scoped = opts.scoped === true;
     if (this.scoped) this.tab = 'units';
+    this.parts = this.#allowed(opts.parts ?? ALL_PARTS);
+  }
+
+  #allowed(parts: readonly PortfolioPart[]): PortfolioPart[] {
+    const allowed = this.scoped ? SCOPED_PARTS : ALL_PARTS;
+    return allowed.filter((p) => parts.includes(p));
+  }
+
+  /** A page (re)opening a shared store starts from the same view state a fresh store had. */
+  resetView() {
+    this.selectedQualId = this.requestedId;
+    this.tab = this.scoped ? 'units' : 'overview';
+    this.sheet = {
+      open: false,
+      mode: 'view',
+      evidenceId: null,
+      criterionIds: [],
+      taskId: null,
+      qualEnrolmentId: null,
+      resource: null
+    };
   }
 
   /** Every loaded portfolio of the apprenticeship, Diploma first. */
@@ -164,8 +205,8 @@ export class PortfolioStore {
     return chosen;
   }
 
-  /** Criteria already met in the programme the sheet is working on. */
-  get sheetMetIds(): Set<string> {
+  /** Criteria already met in the programme the sheet is working on (memoized: rebuilt only when its inputs change). */
+  sheetMetIds = $derived.by<Set<string>>(() => {
     const ps = this.pair
       ? this.portfolios
       : this.pickerPair && this.data
@@ -176,102 +217,172 @@ export class PortfolioStore {
         .flatMap((p) => p?.qualifications ?? [])
         .flatMap((q) => q.units.flatMap((u) => u.criteria.filter((c) => c.met).map((c) => c.id)))
     );
+  });
+
+  /** Fetch the portfolio payload(s) and every list this page shows (the "Try again" path and the default). */
+  load() {
+    return this.#fetch(true, this.parts);
   }
 
-  async load() {
-    const reqId = ++this.#reqId;
-    this.loading = this.data === null;
+  /**
+   * Open the store for a page: fetch only what is missing or older than STALE_MS (a page revisited within that window,
+   * or Previous / Next inside one qualification, reuses what is already loaded). `parts` replaces the page's lists.
+   */
+  ensure(parts?: readonly PortfolioPart[]) {
+    if (parts) this.parts = this.#allowed(parts);
+    const plan = planFetch(this.#loadedAt, this.parts, Date.now());
+    if (!plan.portfolio && plan.parts.length === 0) return Promise.resolve();
+    return this.#fetch(plan.portfolio, plan.parts);
+  }
+
+  /**
+   * After a mutation: refetch the portfolio(s) and the lists this page shows. Lists another page loaded earlier are
+   * only marked stale, so that page refetches them when it opens again.
+   */
+  refresh() {
+    this.#loadedAt.clear();
+    this.#pickerStale = true;
+    markSharedStoresStale(this);
+    return this.load();
+  }
+
+  /** Forget what is loaded so the next ensure() refetches (used when ANOTHER store for this learner changed data). */
+  markStale() {
+    this.#loadedAt.clear();
+    this.#pickerStale = true;
+  }
+
+  #next(k: FetchKey): number {
+    const n = (this.#seq.get(k) ?? 0) + 1;
+    this.#seq.set(k, n);
+    return n;
+  }
+
+  /** Learner portfolio, first load only: resolve carrier + counterpart from the requested id (shared by racing calls). */
+  #resolve(): Promise<CallResult<PortfolioView>> {
+    if (!this.#resolving) {
+      const p = (enrolmentsApi.getPortfolio(this.requestedId) as Promise<CallResult<PortfolioView>>).then((first) => {
+        if (first.ok) {
+          const f = first.data;
+          const l = f.linked ?? null;
+          if (l && l.role === 'COMPONENT') {
+            this.enrolmentId = l.carrierId;
+            this.#pairId = f.enrolment.id;
+          } else {
+            this.enrolmentId = f.enrolment.id;
+            this.#pairId = l ? l.counterpart.enrolmentId : null;
+          }
+          this.#resolved = true;
+        }
+        this.#resolving = null;
+        return first;
+      });
+      this.#resolving = p;
+    }
+    return this.#resolving;
+  }
+
+  async #fetch(wantPortfolio: boolean, parts: readonly PortfolioPart[]) {
+    if (wantPortfolio) this.loading = this.data === null;
 
     // Step 1 (first load of a learner portfolio only): resolve carrier + counterpart from the requested id.
     let carrierRes: CallResult<PortfolioView> | null = null;
     let pairRes: CallResult<PortfolioView> | null = null;
     if (!this.scoped && !this.#resolved) {
-      const first = await enrolmentsApi.getPortfolio(this.requestedId);
-      if (reqId !== this.#reqId) return;
+      const first = await this.#resolve();
       if (!first.ok) {
         this.loading = false;
         this.error = first.error;
         return;
       }
-      const f = first.data as PortfolioView;
-      const l = f.linked ?? null;
-      if (l && l.role === 'COMPONENT') {
-        this.enrolmentId = l.carrierId;
-        this.#pairId = f.enrolment.id;
-        pairRes = okOf(f);
-      } else {
-        this.enrolmentId = f.enrolment.id;
-        this.#pairId = l ? l.counterpart.enrolmentId : null;
-        carrierRes = okOf(f);
-      }
-      this.#resolved = true;
+      const l = first.data.linked ?? null;
+      if (l && l.role === 'COMPONENT') pairRes = okOf(first.data);
+      else carrierRes = okOf(first.data);
+      // The resolving response IS a fresh portfolio: use it even when this call only wanted lists.
+      wantPortfolio = true;
     }
 
     const id = this.enrolmentId;
+    const pairId = this.#pairId;
+    const has = (k: PortfolioPart) => parts.includes(k);
+    const seq = {
+      portfolio: wantPortfolio ? this.#next('portfolio') : 0,
+      evidence: has('evidence') ? this.#next('evidence') : 0,
+      tasks: has('tasks') ? this.#next('tasks') : 0,
+      reviews: has('reviews') ? this.#next('reviews') : 0,
+      glh: has('glh') ? this.#next('glh') : 0,
+      overview: has('overview') ? this.#next('overview') : 0
+    };
     const fetchPortfolio = (eid: string) => enrolmentsApi.getPortfolio(eid) as Promise<CallResult<PortfolioView>>;
     const [p, pp, e, t, r, g, o] = await Promise.all([
-      carrierRes ?? fetchPortfolio(id),
-      this.#pairId ? (pairRes ?? fetchPortfolio(this.#pairId)) : Promise.resolve(null),
-      evidenceApi.forEnrolment(id),
-      tasksApi.forEnrolment(id),
-      this.scoped ? Promise.resolve(null) : reviewsApi.forEnrolment(id),
-      this.scoped ? Promise.resolve(null) : gatewayApi.glhLogs(id),
-      this.scoped ? Promise.resolve(null) : overviewApi.get(id)
+      wantPortfolio ? (carrierRes ?? fetchPortfolio(id)) : Promise.resolve(null),
+      wantPortfolio && pairId ? (pairRes ?? fetchPortfolio(pairId)) : Promise.resolve(null),
+      seq.evidence ? evidenceApi.forEnrolment(id) : Promise.resolve(null),
+      seq.tasks ? tasksApi.forEnrolment(id) : Promise.resolve(null),
+      seq.reviews ? reviewsApi.forEnrolment(id) : Promise.resolve(null),
+      seq.glh ? gatewayApi.glhLogs(id) : Promise.resolve(null),
+      seq.overview ? overviewApi.get(id) : Promise.resolve(null)
     ]);
-    if (reqId !== this.#reqId) return;
-    this.loading = false;
-    if (p.ok) {
-      this.data = p.data;
-      this.error = null;
-    } else {
-      this.error = p.error;
-    }
-    if (pp?.ok) this.pair = pp.data;
-    // Scoped page of a linked enrolment: fetch the other qualification only for the picker (the listing stays scoped).
-    if (this.scoped && p.ok) {
-      const l = p.data.linked ?? null;
-      const otherId = l ? (l.role === 'COMPONENT' ? l.carrierId : l.counterpart.enrolmentId) : null;
-      if (otherId) {
-        const o = await fetchPortfolio(otherId);
-        if (reqId !== this.#reqId) return;
-        this.pickerPair = o.ok ? o.data : null;
+    const now = Date.now();
+    // Each response is applied only if no newer request for the same thing has started since.
+    const current = (k: FetchKey, n: number) => n !== 0 && this.#seq.get(k) === n;
+
+    if (p && current('portfolio', seq.portfolio)) {
+      this.loading = false;
+      if (p.ok) {
+        this.data = p.data;
+        this.error = null;
+        this.#loadedAt.set('portfolio', now);
       } else {
-        this.pickerPair = null;
+        this.error = p.error;
+      }
+      if (pp?.ok) this.pair = pp.data;
+      if (this.scoped) {
+        // The picker's other qualification is refetched lazily (now, if the sheet is already open).
+        this.#pickerStale = true;
+        if (this.sheet.open) void this.#ensurePickerPair();
       }
     }
-    if (e.ok) {
+    if (e && current('evidence', seq.evidence) && e.ok) {
       // The API returns the whole pair's evidence for a linked enrolment (rows carry homeEnrolmentId): no client merge.
       this.evidence = e.data
         .map((x) => ({ ...x, qualEnrolmentId: x.homeEnrolmentId ?? id }))
         .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+      this.#loadedAt.set('evidence', now);
     }
     // Tasks / reviews fail independently: the rest of the portfolio still works.
-    if (t.ok) {
-      this.tasks = t.data.items;
-      this.tasksError = null;
-    } else {
-      this.tasksError = t.error;
+    if (t && current('tasks', seq.tasks)) {
+      if (t.ok) {
+        this.tasks = t.data.items;
+        this.tasksError = null;
+        this.#loadedAt.set('tasks', now);
+      } else {
+        this.tasksError = t.error;
+      }
     }
-    if (r) {
+    if (r && current('reviews', seq.reviews)) {
       if (r.ok) {
         this.reviews = r.data.items;
         this.reviewsError = null;
+        this.#loadedAt.set('reviews', now);
       } else {
         this.reviewsError = r.error;
       }
     }
-    if (g) {
+    if (g && current('glh', seq.glh)) {
       if (g.ok) {
         this.glhLogs = g.data.items;
         this.glhError = null;
+        this.#loadedAt.set('glh', now);
       } else {
         this.glhError = g.error;
       }
     }
-    if (o) {
+    if (o && current('overview', seq.overview)) {
       if (o.ok) {
         this.overview = o.data;
         this.overviewError = null;
+        this.#loadedAt.set('overview', now);
       } else {
         this.overviewError = o.error;
       }
@@ -279,9 +390,22 @@ export class PortfolioStore {
     this.version += 1;
   }
 
-  /** Refetch everything once (after an evidence mutation, whose response carries only the summary). */
-  refresh() {
-    return this.load();
+  /** Scoped pages: load the other qualification of a linked pair for the evidence picker (once, until stale). */
+  async #ensurePickerPair() {
+    if (!this.scoped || !this.data) return;
+    const l = this.data.linked ?? null;
+    const otherId = l ? (l.role === 'COMPONENT' ? l.carrierId : l.counterpart.enrolmentId) : null;
+    if (!otherId) {
+      this.pickerPair = null;
+      return;
+    }
+    if (!this.#pickerStale && this.pickerPair?.enrolment.id === otherId) return;
+    const n = ++this.#pickerSeq;
+    this.#pickerStale = false;
+    const o = (await enrolmentsApi.getPortfolio(otherId)) as CallResult<PortfolioView>;
+    if (n !== this.#pickerSeq) return;
+    this.pickerPair = o.ok ? o.data : null;
+    if (!o.ok) this.#pickerStale = true;
   }
 
   #apply(res: { ok: true; data: Portfolio } | { ok: false; error: string }, okMessage: string): boolean {
@@ -290,13 +414,18 @@ export class PortfolioStore {
       if (this.pair && next.enrolment.id === this.pair.enrolment.id) this.pair = next;
       else this.data = next;
       this.version += 1;
+      markSharedStoresStale(this);
       snackbar.success(okMessage);
       // The overview roll-ups (cards, bars) come from the same numbers: refresh them quietly.
-      if (!this.scoped) {
+      // A page that does not show the overview just marks it stale (refetched when a page that shows it opens).
+      if (!this.scoped && this.parts.includes('overview')) {
         overviewApi.get(this.enrolmentId).then((o) => {
           if (o.ok) this.overview = o.data;
         });
+      } else {
+        this.#loadedAt.delete('overview');
       }
+      if (this.scoped) this.#pickerStale = true;
       return true;
     }
     snackbar.error(res.error);
@@ -342,6 +471,7 @@ export class PortfolioStore {
       qualEnrolmentId: null,
       resource: null
     };
+    void this.#ensurePickerPair();
   }
 
   openNewEvidence(
@@ -363,6 +493,7 @@ export class PortfolioStore {
       qualEnrolmentId: qualEnrolmentId ?? this.activePortfolio?.enrolment.id ?? null,
       resource
     };
+    void this.#ensurePickerPair();
   }
 
   /** Answer a task: add-evidence sheet pre-filled from it (title, type, criteria, taskId). */
@@ -442,4 +573,62 @@ export class PortfolioStore {
   closeSheet() {
     this.sheet = { ...this.sheet, open: false };
   }
+}
+
+// ── Shared stores ──
+// ONE store per portfolio for the pages that show the same apprenticeship one after another (the apprentice shell:
+// dashboard, units, evidence, tasks, reviews, OTJ, gateway, resources; and the qualification / unit pages, including
+// Previous / Next inside one qualification). Module level, so it outlives each page's {#key}; dropped when the
+// signed-in user changes, and capped so a tutor browsing many learners does not keep every payload in memory.
+
+const SHARED_MAX = 6;
+const shared = createLru<PortfolioStore>(SHARED_MAX);
+let sharedUserId: string | null | undefined;
+profile.subscribe((p) => {
+  const id = p?.id || null;
+  if (id !== sharedUserId) {
+    shared.clear();
+    sharedUserId = id;
+  }
+});
+
+/**
+ * The shared store for this portfolio (created on first use). Sets the lists the page shows and resets the view
+ * state (sheet closed, default tab) exactly as a fresh store would start; the page then calls `store.ensure()`.
+ */
+export function sharedPortfolioStore(
+  enrolmentId: string,
+  opts: { scoped?: boolean; parts: readonly PortfolioPart[] }
+): PortfolioStore {
+  const scoped = opts.scoped === true;
+  // Server render: never share module state between requests.
+  if (!browser) return new PortfolioStore(enrolmentId, { scoped, parts: opts.parts });
+  const key = `${scoped ? 'q' : 'l'}:${enrolmentId}`;
+  let store = shared.get(key);
+  if (!store) {
+    store = new PortfolioStore(enrolmentId, { scoped, parts: opts.parts });
+    shared.set(key, store);
+  } else {
+    store.parts = opts.parts.filter((p) => (scoped ? SCOPED_PARTS : ALL_PARTS).includes(p));
+    store.resetView();
+  }
+  return store;
+}
+
+/**
+ * A save on one page (e.g. evidence on a unit page, store `q:id`) changes numbers other shared stores hold (the
+ * apprentice dashboard `l:id`, the other qualification): mark every other shared store stale so it refetches on next
+ * open instead of showing up to 30 s old progress. Cheap: only clears timestamps.
+ */
+function markSharedStoresStale(changed: PortfolioStore) {
+  if (!browser) return;
+  for (const s of shared.values()) if (s !== changed) s.markStale();
+}
+
+/** A portfolio payload already held by a shared store (any side of the pair), or null. Used for breadcrumb names. */
+export function peekPortfolio(enrolmentId: string): PortfolioView | null {
+  for (const s of shared.values()) {
+    for (const p of [s.data, s.pair, s.pickerPair]) if (p && p.enrolment.id === enrolmentId) return p;
+  }
+  return null;
 }

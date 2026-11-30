@@ -19,8 +19,9 @@
   let toMark = $state(0);
 
   onMount(() => {
-    apprSummaryApi.get().then((res) => {
-      if (res.ok) toMark = res.data.toMark;
+    // Cheap count endpoint (shared + cached briefly) instead of the full org summary.
+    apprSummaryApi.toMarkCount().then((res) => {
+      if (res.ok) toMark = res.data;
     });
   });
 

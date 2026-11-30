@@ -3,7 +3,7 @@ import { type ApiClientConfig, ApiError, type RequestConfig } from './types';
 import { dev } from '$app/environment';
 import { DEFAULT_CONFIG } from './constants';
 import { delay } from './utils';
-import { RATE_LIMIT_MESSAGE, sendWith429Retry } from './rate-limit';
+import { RATE_LIMIT_MESSAGE, createTimedSend, sendWith429Retry } from './rate-limit';
 import { hcWithType } from '@cio/api/rpc-types';
 import { get } from 'svelte/store';
 import { currentOrg } from '$lib/utils/store/org';
@@ -157,16 +157,20 @@ class ApiClient {
       headers.set('Content-Type', CIO_ENVELOPE_CONTENT_TYPE);
     }
 
-    // Create abort controller for timeout
-    const timeoutController = new AbortController();
-    const timeoutId = setTimeout(() => timeoutController.abort(), timeout);
-
     const requestInit: RequestInit = {
       ...fetchConfig,
       headers,
-      body: requestBody,
-      signal: mergeAbortSignals(fetchConfig.signal, timeoutController.signal)
+      body: requestBody
     };
+
+    // Each individual send gets its own timeout, so 429 Retry-After waits (and 5xx backoff) never eat into it.
+    // Previously one timer covered the whole call: two 15s 429 waits used it up and the 3rd send aborted → fake 408.
+    const timed = createTimedSend(
+      (signal) => this.config.customFetch(fullUrl, { ...requestInit, signal }),
+      timeout,
+      fetchConfig.signal,
+      mergeAbortSignals
+    );
 
     let lastError: Error | null = null;
 
@@ -174,11 +178,9 @@ class ApiClient {
     for (let attempt = 0; attempt <= retries; attempt++) {
       try {
         const response = await sendWith429Retry(
-          () => this.config.customFetch(fullUrl, requestInit),
+          timed.send,
           requestInit.method ?? (typeof input === 'object' && 'method' in input ? input.method : 'GET')
         );
-
-        clearTimeout(timeoutId);
 
         await this.config.onResponse(response);
 
@@ -215,11 +217,9 @@ class ApiClient {
         // Other status codes
         throw new ApiError(`Unexpected status: ${response.statusText}`, response.status, response.statusText, response);
       } catch (error) {
-        clearTimeout(timeoutId);
-
         // Handle abort (timeout)
         if (error instanceof Error && error.name === 'AbortError') {
-          if (!timeoutController.signal.aborted) {
+          if (!timed.timedOut()) {
             throw error;
           }
 

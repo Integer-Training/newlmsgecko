@@ -1,6 +1,7 @@
 import { AppError, ErrorCodes } from '@api/utils/errors';
 import { getProgrammeForActor, requireAuthed } from '@api/services/apprenticeship/access';
 import { planStructureImport } from '@api/services/apprenticeship/programme-import';
+import { lockEnrolmentsInOrder } from '@api/services/apprenticeship/pair-lock';
 import { recomputeEnrolment } from '@api/services/apprenticeship/progress';
 import type { Actor } from '@cio/db/actor';
 import { recordAudit } from '@cio/db/audit';
@@ -15,6 +16,7 @@ import {
   getApprProgrammeStructure,
   getApprQualificationInProgramme,
   getApprUnitInProgramme,
+  getLinkedEnrolment,
   insertApprCriteria,
   insertApprCriterion,
   insertApprProgrammeWithQualification,
@@ -49,7 +51,8 @@ import {
 // Gecko Apprenticeships — Phase A1 admin service: programme catalogue + structure CRUD + CSV import. Every route is
 // requireAdmin; the org always comes from the RESOLVED actor, and every nested id is verified through the programme
 // chain (404 otherwise, so ids of other programmes/orgs cannot be probed). Anything that changes criteria or required
-// counts recomputes every enrolment of the programme in the same transaction. Audit = ids + counts only.
+// counts recomputes every enrolment of the programme: in the same transaction for a small programme, otherwise in short
+// background batches after the change commits (structureTx / recomputeProgramme). Audit = ids + counts only.
 
 const notFound = (what: string) => new AppError(`${what} not found`, ErrorCodes.NOT_FOUND, 404);
 
@@ -63,15 +66,117 @@ function audit(
   return recordAudit({ actor, action, entityType, entityId, metadata });
 }
 
+/** At or below this many enrolments a structure change recomputes them inside its own transaction (as before). */
+export const SYNC_RECOMPUTE_MAX = 20;
+/** Enrolments recomputed per background transaction for larger programmes. */
+export const RECOMPUTE_BATCH_SIZE = 50;
+
+// Programmes whose recompute was deferred by the structure transaction they ran in (keyed by that tx).
+const deferredByTx = new WeakMap<object, Set<string>>();
+
 /**
- * Recompute the progress cache of every enrolment on the programme. Returns how many were refreshed. recomputeEnrolment
- * also recomputes the linked counterpart of each (a Diploma + Standard pair), so enrolments on the paired programme are
- * refreshed too (they are not in the returned count).
+ * Run a programme structure change. Any recompute it defers (recomputeProgramme on a programme with more than
+ * SYNC_RECOMPUTE_MAX enrolments) is scheduled only AFTER the transaction commits, so the background batches read the new
+ * structure and the structure transaction never holds FOR UPDATE locks on every enrolment.
  */
-async function recomputeProgramme(tx: TxClient, programmeId: string): Promise<number> {
+async function structureTx<T>(fn: (tx: TxClient) => Promise<T>): Promise<T> {
+  let deferred = new Set<string>();
+  const result = await runInTransaction(async (tx) => {
+    deferred = new Set<string>(); // fresh on every attempt
+    deferredByTx.set(tx as object, deferred);
+    return fn(tx);
+  });
+  for (const programmeId of deferred) void scheduleProgrammeRecompute(programmeId);
+  return result;
+}
+
+/**
+ * Refresh the progress cache of every enrolment on the programme after a structure change. Small programmes
+ * (≤ SYNC_RECOMPUTE_MAX) are recomputed right here in the same transaction, exactly as before. Larger ones used to be too,
+ * which held one transaction and FOR UPDATE locks on every enrolment for a minute or more (blocking marking and OTJ
+ * writes); now the change commits on its own and they are recomputed in short background batches
+ * (scheduleProgrammeRecompute). Must be called inside structureTx. recomputeEnrolment also refreshes the linked
+ * counterpart of each (a Diploma + Standard pair).
+ */
+async function recomputeProgramme(tx: TxClient, programmeId: string): Promise<void> {
   const ids = await listEnrolmentIdsForProgramme(programmeId, tx);
-  for (const id of ids) await recomputeEnrolment(tx, id);
-  return ids.length;
+  const deferred = deferredByTx.get(tx as object);
+  if (ids.length <= SYNC_RECOMPUTE_MAX || !deferred) {
+    for (const id of ids) await recomputeEnrolment(tx, id);
+    return;
+  }
+  deferred.add(programmeId);
+}
+
+// Background recompute queue (in-process). One chain per programme so runs for the same programme never overlap. A run
+// that is queued but not yet started already covers any later change (it re-lists the enrolments when it starts), so
+// further requests coalesce into it. Recompute is a pure re-derivation from committed data, so re-running is harmless.
+const recomputeTails = new Map<string, Promise<void>>();
+const recomputeQueued = new Set<string>();
+
+export function scheduleProgrammeRecompute(programmeId: string): Promise<void> {
+  const existing = recomputeTails.get(programmeId);
+  if (existing && recomputeQueued.has(programmeId)) return existing;
+  recomputeQueued.add(programmeId);
+  const next: Promise<void> = (existing ?? Promise.resolve())
+    .then(async () => {
+      recomputeQueued.delete(programmeId);
+      await recomputeProgrammeInBatches(programmeId);
+    })
+    .catch((error) => {
+      console.error(`[apprenticeship] background recompute of programme ${programmeId} failed:`, error);
+    })
+    .finally(() => {
+      if (recomputeTails.get(programmeId) === next) recomputeTails.delete(programmeId);
+    });
+  recomputeTails.set(programmeId, next);
+  return next;
+}
+
+/** Resolves once every queued background recompute has finished (tests / graceful shutdown). */
+export async function drainProgrammeRecomputes(): Promise<void> {
+  while (recomputeTails.size > 0) await Promise.all([...recomputeTails.values()]);
+}
+
+/** Recompute every enrolment of the programme, RECOMPUTE_BATCH_SIZE per short transaction. Returns how many failed. */
+async function recomputeProgrammeInBatches(programmeId: string): Promise<number> {
+  const ids = await listEnrolmentIdsForProgramme(programmeId);
+  let failed = 0;
+  for (let i = 0; i < ids.length; i += RECOMPUTE_BATCH_SIZE) {
+    const batch = ids.slice(i, i + RECOMPUTE_BATCH_SIZE);
+    try {
+      await recomputeBatch(batch);
+    } catch {
+      // One retry (e.g. a deadlock abort against a concurrent writer), then log and carry on with the other batches.
+      try {
+        await recomputeBatch(batch);
+      } catch (error) {
+        failed += batch.length;
+        console.error(
+          `[apprenticeship] recompute batch of ${batch.length} enrolments on programme ${programmeId} failed:`,
+          error
+        );
+      }
+    }
+  }
+  return failed;
+}
+
+/**
+ * One short transaction per batch. The batch's enrolments AND their linked counterparts are locked up front in the one
+ * global order (ascending id, pair-lock.ts), so the per-pair locks inside recomputeEnrolment are no-ops and the batch
+ * never takes locks in a different order from an evidence / OTJ writer.
+ */
+async function recomputeBatch(ids: string[]) {
+  await runInTransaction(async (tx) => {
+    const lockIds = [...ids];
+    for (const id of ids) {
+      const linked = await getLinkedEnrolment(id, tx);
+      if (linked) lockIds.push(linked.id);
+    }
+    await lockEnrolmentsInOrder(tx, lockIds);
+    for (const id of ids) await recomputeEnrolment(tx, id);
+  });
 }
 
 // ── Programmes ──
@@ -291,7 +396,7 @@ export async function updateQualification(
 export async function deleteQualification(actor: Actor, programmeId: string, qualificationId: string) {
   await getProgrammeForActor(actor, programmeId);
   if (!(await getApprQualificationInProgramme(programmeId, qualificationId))) throw notFound('Qualification');
-  const removedMappings = await runInTransaction(async (tx) => {
+  const removedMappings = await structureTx(async (tx) => {
     const n = await countEvidenceMappingsForCriteria(await listCriterionIdsForQualification(qualificationId, tx), tx);
     await deleteApprQualification(qualificationId, tx);
     await recomputeProgramme(tx, programmeId);
@@ -314,7 +419,7 @@ export async function createUnit(
 ) {
   await getProgrammeForActor(actor, programmeId);
   if (!(await getApprQualificationInProgramme(programmeId, qualificationId))) throw notFound('Qualification');
-  const row = await runInTransaction(async (tx) => {
+  const row = await structureTx(async (tx) => {
     const unit = await insertApprUnit(tx, { qualificationId, ...input });
     await recomputeProgramme(tx, programmeId);
     return unit;
@@ -332,8 +437,8 @@ export async function updateUnit(
 ) {
   await getProgrammeForActor(actor, programmeId);
   if (!(await getApprUnitInProgramme(programmeId, qualificationId, unitId))) throw notFound('Unit');
-  // Unit GLH feeds every learner's GLH target / done, so changing it re-derives the cache in the same transaction.
-  const row = await runInTransaction(async (tx) => {
+  // Unit GLH feeds every learner's GLH target / done, so changing it re-derives the cache (recomputeProgramme).
+  const row = await structureTx(async (tx) => {
     const updated = await updateApprUnit(unitId, patch, tx);
     if (patch.glh !== undefined) await recomputeProgramme(tx, programmeId);
     return updated;
@@ -345,7 +450,7 @@ export async function updateUnit(
 export async function deleteUnit(actor: Actor, programmeId: string, qualificationId: string, unitId: string) {
   await getProgrammeForActor(actor, programmeId);
   if (!(await getApprUnitInProgramme(programmeId, qualificationId, unitId))) throw notFound('Unit');
-  const removedMappings = await runInTransaction(async (tx) => {
+  const removedMappings = await structureTx(async (tx) => {
     const n = await countEvidenceMappingsForCriteria(await listCriterionIdsForUnit(unitId, tx), tx);
     await deleteApprUnit(unitId, tx);
     await recomputeProgramme(tx, programmeId);
@@ -366,7 +471,7 @@ export async function createCriterion(
 ) {
   await getProgrammeForActor(actor, programmeId);
   if (!(await getApprUnitInProgramme(programmeId, qualificationId, unitId))) throw notFound('Unit');
-  const row = await runInTransaction(async (tx) => {
+  const row = await structureTx(async (tx) => {
     const criterion = await insertApprCriterion(tx, { unitId, ...input });
     await recomputeProgramme(tx, programmeId);
     return criterion;
@@ -386,7 +491,7 @@ export async function updateCriterion(
   await getProgrammeForActor(actor, programmeId);
   const existing = await getApprCriterionInProgramme(programmeId, qualificationId, unitId, criterionId);
   if (!existing) throw notFound('Criterion');
-  const row = await runInTransaction(async (tx) => {
+  const row = await structureTx(async (tx) => {
     const updated = await updateApprCriterion(criterionId, patch, tx);
     if (patch.requiredCount !== undefined && patch.requiredCount !== existing.requiredCount) {
       await recomputeProgramme(tx, programmeId);
@@ -410,7 +515,7 @@ export async function deleteCriterion(
   await getProgrammeForActor(actor, programmeId);
   if (!(await getApprCriterionInProgramme(programmeId, qualificationId, unitId, criterionId)))
     throw notFound('Criterion');
-  const removedMappings = await runInTransaction(async (tx) => {
+  const removedMappings = await structureTx(async (tx) => {
     const n = await countEvidenceMappingsForCriteria([criterionId], tx);
     await deleteApprCriterion(criterionId, tx);
     await recomputeProgramme(tx, programmeId);
@@ -463,7 +568,7 @@ export async function importStructureCsv(actor: Actor, programmeId: string, body
   if (body.mode === 'preview')
     return { ...plan.summary, errors: plan.errors, warnings: plan.warnings ?? [], units: plan.unitPreview ?? [] };
 
-  await runInTransaction(async (tx) => {
+  await structureTx(async (tx) => {
     await insertApprUnits(
       tx,
       plan.newUnits.map((u) => ({

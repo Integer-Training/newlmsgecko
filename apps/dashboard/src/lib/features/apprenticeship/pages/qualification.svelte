@@ -11,7 +11,7 @@
   import ArrowRightIcon from '@lucide/svelte/icons/circle-arrow-right';
   import PencilIcon from '@lucide/svelte/icons/pencil';
   import { isOrgAdmin } from '$lib/utils/store/org';
-  import { PortfolioStore } from '../stores/portfolio.svelte';
+  import { sharedPortfolioStore } from '../stores/portfolio.svelte';
   import DatesDialog from '../components/portfolio/dates-dialog.svelte';
   import ProgrammeTypeChip from '../components/shared/programme-type-chip.svelte';
   import ProgressBar from '../components/shared/progress-bar.svelte';
@@ -34,12 +34,13 @@
   }
   let { mode, enrolmentId, qualEnrolmentId, backHref, unitHref }: Props = $props();
 
+  // Shared with the unit pages of this qualification; this page shows only the portfolio itself.
   // svelte-ignore state_referenced_locally
-  const store = new PortfolioStore(qualEnrolmentId || enrolmentId, { scoped: true });
+  const store = sharedPortfolioStore(qualEnrolmentId || enrolmentId, { scoped: true, parts: [] });
   let datesOpen = $state(false);
 
   onMount(() => {
-    store.load();
+    void store.ensure();
   });
 
   const d = $derived(store.data);

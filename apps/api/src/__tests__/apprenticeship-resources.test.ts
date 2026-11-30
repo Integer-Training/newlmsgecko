@@ -32,6 +32,7 @@ vi.mock('@cio/db/queries/apprenticeship', () => ({
   setSuggestedCriteria: vi.fn(async () => undefined),
   nextResourceSort: vi.fn(async () => 3),
   countEvidenceForResource: vi.fn(async () => 0),
+  countEvidenceForResources: vi.fn(async (ids: string[]) => new Map(ids.map((id) => [id, 0]))),
   countResourcesByScope: vi.fn(async () => ({ general: 1 })),
   listResourcesForProgrammes: vi.fn(async () => []),
   reorderResources: vi.fn(async () => undefined),
@@ -94,6 +95,7 @@ import {
   createResource,
   deleteResourceById,
   downloadResource,
+  listProgrammeResources,
   listResourcesForEnrolment,
   notifyProgrammeResources,
   presignResourceUpload,
@@ -579,5 +581,29 @@ describe('evidence <-> workbook link', () => {
     await updateEvidence(learner, EV, { resourceId: null } as never);
     expect(vi.mocked(q.updateApprEvidence).mock.calls[0][2]).toMatchObject({ resourceId: null });
     expect(q.getResource).not.toHaveBeenCalled();
+  });
+});
+
+describe('staff programme resources list', () => {
+  it('counts evidence for every resource in ONE grouped query (no per-resource N+1), same numbers', async () => {
+    const R2 = '98989898-9898-4898-8898-989898989898';
+    vi.mocked(q.listResourcesForProgrammes).mockResolvedValue([
+      resource(),
+      resource({ id: R2, title: 'Guide' })
+    ] as never);
+    vi.mocked(q.countEvidenceForResources).mockResolvedValueOnce(
+      new Map([
+        [RID, 3],
+        [R2, 0]
+      ])
+    );
+    const out = await listProgrammeResources(admin, PROG, { status: 'ALL' });
+    expect(q.countEvidenceForResources).toHaveBeenCalledTimes(1);
+    expect(q.countEvidenceForResources).toHaveBeenCalledWith([RID, R2]);
+    expect(q.countEvidenceForResource).not.toHaveBeenCalled();
+    expect(out.resources.map((r) => [r.id, r.evidenceCount])).toEqual([
+      [RID, 3],
+      [R2, 0]
+    ]);
   });
 });

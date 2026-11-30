@@ -24,6 +24,8 @@ vi.mock('@cio/db/queries/apprenticeship', () => ({
   listOtjLogs: vi.fn(async () => []),
   listOtjEvidenceRows: vi.fn(async () => []),
   listOtjLogQueue: vi.fn(async () => []),
+  countOtjLogQueue: vi.fn(async () => 0),
+  OTJ_QUEUE_CAP: 500,
   insertOtjLog: vi.fn(async (_tx: unknown, v: Record<string, unknown>) => ({ id: 'new', ...v })),
   updateOtjLog: vi.fn(async (_tx: unknown, id: string, patch: Record<string, unknown>) => ({
     ...state.log,
@@ -228,6 +230,31 @@ describe('PATCH /otj-logs/:logId', () => {
     state.log = logRow();
     expect((await call('PATCH', `/apprenticeship/otj-logs/${LOG}`, 'otherLearner', { minutes: 30 })).status).toBe(404);
   });
+
+  it('a tutor in reach cannot edit a VALIDATED log (409, nothing written); an admin can', async () => {
+    vi.mocked(q.isProgrammeTutor).mockResolvedValue(true);
+    state.log = logRow({ status: 'VALIDATED' });
+    for (const body of [{ minutes: 1 }, { isOtj: false }, { logDate: '2026-04-01' }]) {
+      const res = await call('PATCH', `/apprenticeship/otj-logs/${LOG}`, 'tutor', body);
+      expect(res.status, JSON.stringify(body)).toBe(409);
+    }
+    expect(q.updateOtjLog).not.toHaveBeenCalled();
+    expect((await call('PATCH', `/apprenticeship/otj-logs/${LOG}`, 'admin', { minutes: 1 })).status).toBe(200);
+    expect(vi.mocked(q.updateOtjLog).mock.calls[0][2]).toEqual({ minutes: 1 });
+  });
+
+  it('a tutor still edits SUBMITTED / REJECTED logs, and a log validated meanwhile is refused under the lock', async () => {
+    vi.mocked(q.isProgrammeTutor).mockResolvedValue(true);
+    expect((await call('PATCH', `/apprenticeship/otj-logs/${LOG}`, 'tutor', { minutes: 45 })).status).toBe(200);
+    state.log = logRow({ status: 'REJECTED' });
+    expect((await call('PATCH', `/apprenticeship/otj-logs/${LOG}`, 'tutor', { minutes: 45 })).status).toBe(200);
+    expect(q.updateOtjLog).toHaveBeenCalledTimes(2);
+
+    state.log = logRow();
+    vi.mocked(q.lockOtjLog).mockResolvedValueOnce(logRow({ status: 'VALIDATED' }) as never);
+    expect((await call('PATCH', `/apprenticeship/otj-logs/${LOG}`, 'tutor', { minutes: 1 })).status).toBe(409);
+    expect(q.updateOtjLog).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('POST /otj-logs/:logId/review', () => {
@@ -309,5 +336,40 @@ describe('GET /otj-logs (cross-learner queue)', () => {
       status: 'REJECTED',
       restrictToTutorId: 'u-tutor'
     });
+  });
+
+  it('without page params: same first-500 rows as before (data is still the array) plus total / page / pageSize', async () => {
+    vi.mocked(q.listOtjLogQueue).mockResolvedValueOnce([{ id: 'a' }, { id: 'b' }] as never);
+    vi.mocked(q.countOtjLogQueue).mockResolvedValueOnce(12500);
+    const res = await call('GET', '/apprenticeship/otj-logs', 'admin');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      success: true,
+      data: [{ id: 'a' }, { id: 'b' }],
+      total: 12500,
+      page: 1,
+      pageSize: 500
+    });
+    // Unpaged call keeps the query's default paging (first OTJ_QUEUE_CAP rows).
+    expect(vi.mocked(q.listOtjLogQueue).mock.calls[0]).toHaveLength(1);
+    // The count uses exactly the same scope as the page.
+    expect(vi.mocked(q.countOtjLogQueue).mock.calls[0][0]).toEqual(vi.mocked(q.listOtjLogQueue).mock.calls[0][0]);
+  });
+
+  it('page / pageSize page the queue on the server (limit + offset) and validate their range', async () => {
+    vi.mocked(q.countOtjLogQueue).mockResolvedValueOnce(60);
+    const res = await call('GET', '/apprenticeship/otj-logs?page=3&pageSize=25', 'tutor');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ data: [], total: 60, page: 3, pageSize: 25 });
+    expect(vi.mocked(q.listOtjLogQueue).mock.calls[0][2]).toEqual({ limit: 25, offset: 50 });
+    expect(vi.mocked(q.countOtjLogQueue).mock.calls[0][0]).toEqual({
+      organizationId: ORG,
+      status: 'SUBMITTED',
+      restrictToTutorId: 'u-tutor'
+    });
+    expect((await call('GET', '/apprenticeship/otj-logs?page=1', 'admin')).status).toBe(200);
+    expect(vi.mocked(q.listOtjLogQueue).mock.calls[1][2]).toEqual({ limit: 25, offset: 0 });
+    expect((await call('GET', '/apprenticeship/otj-logs?page=0', 'admin')).status).toBe(400);
+    expect((await call('GET', '/apprenticeship/otj-logs?pageSize=101', 'admin')).status).toBe(400);
   });
 });

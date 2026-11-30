@@ -23,7 +23,8 @@ import { identifyUserJotUser } from '$lib/utils/services/userjot';
 import { isOrgStudent, globalStore } from '$lib/utils/store/app';
 import { isPublicRoute } from '$lib/utils/functions/routes/isPublicRoute';
 import { homeForRole } from '$lib/utils/functions/routes/homeForRole';
-import { needsPasswordChange, changePasswordUrl } from '$lib/utils/functions/routes/needsPasswordChange';
+import { needsPasswordChange, changePasswordUrl, safeRedirect } from '$lib/utils/functions/routes/needsPasswordChange';
+import { isAuthFailureStatus } from '$lib/utils/services/api/rate-limit';
 import { readImpersonatingName } from '$lib/utils/functions/impersonation';
 import { licenseApi } from '$features/license/api/license.svelte';
 import { logout } from '$lib/utils/functions/logout';
@@ -175,8 +176,8 @@ class AppInitApi extends BaseApi {
         return result;
       } catch (error) {
         status = status ?? (error as { status?: number } | null)?.status;
-        // Any other 4xx keeps the old behaviour (log out); only 429, 5xx and network errors are retried.
-        const authFailure = status !== undefined && status >= 400 && status < 500 && status !== 429;
+        // Any other 4xx keeps the old behaviour (log out); 408 (timeout), 429, 5xx and 0/network errors are retried.
+        const authFailure = isAuthFailureStatus(status);
         console.error('Error fetching account:', error);
         if (authFailure) {
           this.error = error instanceof Error ? error.message : 'Error fetching account';
@@ -403,7 +404,9 @@ class AppInitApi extends BaseApi {
       return goto(changePasswordUrl(page.url.searchParams.get('redirect') ?? currentPath + window.location.search));
     }
 
-    const redirect = page.url.searchParams.get('redirect');
+    // Same-origin relative paths only (blocks ?redirect=https://evil.example and //evil.example open redirects);
+    // an unsafe value is ignored and the user falls through to the normal role-home routing below.
+    const redirect = safeRedirect(page.url.searchParams.get('redirect'));
     if (redirect) {
       console.log('redirecting to', redirect);
       // goto redirect won't accept dynamic url so we need to use window.location.href

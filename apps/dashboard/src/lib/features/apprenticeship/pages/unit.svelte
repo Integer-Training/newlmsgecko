@@ -16,7 +16,7 @@
   import PlusIcon from '@lucide/svelte/icons/plus';
   import { isOrgTeamMember } from '$lib/utils/store/org';
   import { overviewApi } from '../api/overview.svelte';
-  import { PortfolioStore } from '../stores/portfolio.svelte';
+  import { sharedPortfolioStore } from '../stores/portfolio.svelte';
   import CriterionPopover from '../components/portfolio/criterion-popover.svelte';
   import EvidenceSheet from '../components/evidence/evidence-sheet.svelte';
   import UnitResourcesCard from '../components/resources/learner/unit-resources-card.svelte';
@@ -39,11 +39,14 @@
   }
   let { mode, enrolmentId, qualEnrolmentId, unitId, qualHref, unitHref }: Props = $props();
 
+  // One shared store per qualification (kept above the route's {#key}), so Previous / Next and the qualification page
+  // reuse the loaded portfolio. Tasks feed the popovers and the evidence sheet; the picker's other qualification loads
+  // when the sheet opens.
   // svelte-ignore state_referenced_locally
-  const store = new PortfolioStore(qualEnrolmentId || enrolmentId, { scoped: true });
+  const store = sharedPortfolioStore(qualEnrolmentId || enrolmentId, { scoped: true, parts: ['tasks'] });
 
   onMount(() => {
-    store.load();
+    void store.ensure();
   });
 
   // The units of the qualification this unit belongs to, in the order the API sorted them (by schedule).

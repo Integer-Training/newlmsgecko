@@ -20,6 +20,7 @@ vi.mock('@cio/db/queries/apprenticeship', () => ({
   insertResource: vi.fn(),
   listResourcesForProgrammes: vi.fn(async () => []),
   countEvidenceForResource: vi.fn(async () => 0),
+  countEvidenceForResources: vi.fn(async (ids: string[]) => new Map(ids.map((id) => [id, 0]))),
   countResourcesByScope: vi.fn(async () => ({})),
   listResourceActivityForLearner: vi.fn(async () => []),
   latestEvidenceByResource: vi.fn(async () => new Map()),
