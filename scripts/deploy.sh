@@ -12,8 +12,12 @@
 #
 # Migrations run in the one-shot `migrate` service, which uses the pearl-api:local image, so the api image is built first
 # and migrate is run BEFORE anything is recreated: if it exits non-zero the deploy aborts with the old containers still serving.
+#
+# The whole body is one function, called on the last line together with `exit`: bash parses the function completely
+# before running it, so the `git pull` below can safely rewrite this very file mid-deploy.
 set -euo pipefail
 
+main() {
 export COMPOSE_PARALLEL_LIMIT=1
 
 APP_DIR="${APP_DIR:-/opt/geckolms}"
@@ -60,3 +64,6 @@ fi
 
 docker compose -f "$COMPOSE_FILE" ps -a
 echo "=== COMPLETE $(date -u) ==="
+}
+
+main "$@"; exit
