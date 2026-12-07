@@ -13,9 +13,14 @@ import {
   getOrgMemberRoleAndStatus,
   getOrgMemberRoleId,
   listAllocationsPageByOrg,
+  listEnrolledCourseIds,
   listLearnersForTutor,
+  listProtectedNamedTutorIds,
+  lockLearnerForUpdateTx,
+  setTutorScopeForLearnerTx,
   moveAllocationsTx,
   searchAssignablePeople,
+  switchCourseAllocationTx,
   type ListAllocationsPageOptions
 } from '@cio/db/queries/allocation';
 import { getSubmissionStatusRowsForLearners } from '@cio/db/queries/coursework';
@@ -160,6 +165,46 @@ async function clearOldTutorNotifications(
   }
 }
 
+/**
+ * The apprentice's NAMED tutor is the tutor_allocation pair and must be an UNSCOPED (whole-learner) link, otherwise a
+ * pre-existing course-scoped link would silently become "named" yet stay invisible to the apprenticeship (decision
+ * 6a / 8a). Call after createTutorAllocation, which swallows a 409 when the link already exists. Idempotent; runs under
+ * the learner row lock so it serialises with Manage courses. Audits `allocation.scope_changed` (ids only) when it
+ * actually widened a link.
+ */
+export async function ensureNamedTutorLinkUnscoped(
+  orgId: string,
+  actor: Actor,
+  input: { tutorId: string; learnerId: string }
+): Promise<{ widened: boolean }> {
+  if (!actor.authenticated) throw new AppError('Unauthorized', ErrorCodes.UNAUTHORIZED, 401);
+  const { tutorId, learnerId } = input;
+  const result = await runInTransaction(async (tx) => {
+    await lockLearnerForUpdateTx(tx, learnerId);
+    return setTutorScopeForLearnerTx(tx, {
+      organizationId: orgId,
+      learnerId,
+      tutorId,
+      scope: 'all',
+      createdBy: actor.userId
+    });
+  });
+  if (result.changed && !result.created) {
+    try {
+      await recordAudit({
+        actor,
+        action: AUDIT_ACTIONS.ALLOCATION_SCOPE_CHANGED,
+        entityType: 'allocation',
+        entityId: result.allocationId,
+        metadata: { learnerId, tutorId, scope: 'all', reason: 'named_tutor' } // ids only
+      });
+    } catch (error) {
+      console.error('[allocation] failed to audit the named-tutor scope change (already saved):', error);
+    }
+  }
+  return { widened: result.changed && !result.created };
+}
+
 /** The incoming tutor must be an ACTIVE tutor of this org (the outgoing tutor is deliberately NOT status-checked). */
 async function assertActiveTutor(orgId: string, tutorId: string): Promise<void> {
   const tutor = await getOrgMemberRoleAndStatus(orgId, tutorId);
@@ -172,7 +217,9 @@ async function assertActiveTutor(orgId: string, tutorId: string): Promise<void> 
 }
 
 /**
- * Switch ONE learner from tutor A to tutor B atomically (no unallocated window; a co-tutor is kept). A is not
+ * Switch ONE learner from tutor A to tutor B atomically (no unallocated window; a co-tutor is kept). With `courseId`
+ * only THAT course moves (B gains it, A loses it; a tutor left with no course loses the link and the thread is
+ * archived); without it everything A covers moves (A's course scope is carried to B). A is not
  * status-checked — a deactivated tutor leaving is the main use case. 0 rows removed (already changed / double
  * click) → 409. After commit, best-effort: clear A's bell items about the learner, then audit
  * `allocation.switched` (ids + outcome + optional reason; never names). Outcome `switched`, or `removed_only`
@@ -181,12 +228,12 @@ async function assertActiveTutor(orgId: string, tutorId: string): Promise<void> 
 export async function switchTutorForLearner(
   orgId: string,
   actor: Actor,
-  input: { learnerId: string; fromTutorId: string; toTutorId: string; reason?: string }
+  input: { learnerId: string; fromTutorId: string; toTutorId: string; courseId?: string; reason?: string }
 ): Promise<{ outcome: 'switched' | 'removed_only'; allocationId: string | null }> {
   if (!actor.authenticated) {
     throw new AppError('Unauthorized', ErrorCodes.UNAUTHORIZED, 401);
   }
-  const { learnerId, fromTutorId, toTutorId, reason } = input;
+  const { learnerId, fromTutorId, toTutorId, courseId, reason } = input;
   if (fromTutorId === toTutorId) {
     throw new AppError('Choose a different tutor to switch to', ErrorCodes.VALIDATION_ERROR, 400);
   }
@@ -195,19 +242,59 @@ export async function switchTutorForLearner(
   }
   await assertActiveTutor(orgId, toTutorId);
 
-  const result = await runInTransaction((tx) =>
-    moveAllocationsTx(tx, {
-      organizationId: orgId,
-      fromTutorId,
-      toTutorId,
-      learnerIds: [learnerId],
-      createdBy: actor.userId
-    })
-  );
-  if (result.moved.length === 0 && result.alreadyWithTarget.length === 0) {
-    throw new AppError('This learner is no longer with that tutor — refresh and try again', ErrorCodes.CONFLICT, 409);
+  // "Only this course": the course must be one the learner is enrolled in (else a bogus id would mint a junk scope).
+  if (courseId && !(await listEnrolledCourseIds(learnerId, orgId)).includes(courseId)) {
+    throw new AppError('This learner is not enrolled in that course', ErrorCodes.VALIDATION_ERROR, 400, 'courseId');
   }
-  const outcome = result.moved.length > 0 ? 'switched' : 'removed_only';
+
+  let outcome: 'switched' | 'removed_only';
+  let allocationId: string | null;
+  if (courseId) {
+    // Decision 6a: the apprentice's NAMED tutor cannot be switched for ONE course — that would narrow their link to
+    // a course tutor and hide the apprenticeship from them. Switch the learner's tutor entirely instead.
+    if ((await listProtectedNamedTutorIds(learnerId, orgId)).includes(fromTutorId)) {
+      throw new AppError(
+        'This tutor is the apprenticeship tutor for this learner, so they cannot be switched for a single course. Switch the learner to another tutor entirely, or choose a different tutor for the course instead.',
+        ErrorCodes.CONFLICT,
+        409,
+        'courseId'
+      );
+    }
+    const result = await runInTransaction((tx) =>
+      switchCourseAllocationTx(tx, {
+        organizationId: orgId,
+        learnerId,
+        fromTutorId,
+        toTutorId,
+        courseId,
+        createdBy: actor.userId
+      })
+    );
+    if (!result.switched) {
+      throw new AppError(
+        'This learner is no longer with that tutor on this course — refresh and try again',
+        ErrorCodes.CONFLICT,
+        409
+      );
+    }
+    outcome = 'switched';
+    allocationId = result.toAllocationId;
+  } else {
+    const result = await runInTransaction((tx) =>
+      moveAllocationsTx(tx, {
+        organizationId: orgId,
+        fromTutorId,
+        toTutorId,
+        learnerIds: [learnerId],
+        createdBy: actor.userId
+      })
+    );
+    if (result.moved.length === 0 && result.alreadyWithTarget.length === 0) {
+      throw new AppError('This learner is no longer with that tutor — refresh and try again', ErrorCodes.CONFLICT, 409);
+    }
+    outcome = result.moved.length > 0 ? 'switched' : 'removed_only';
+    allocationId = result.moved[0]?.allocationId ?? null;
+  }
 
   // Best-effort side effects — the switch is already committed and must not fail because of them.
   await clearOldTutorNotifications(fromTutorId, [learnerId], 'switch');
@@ -216,14 +303,21 @@ export async function switchTutorForLearner(
       actor,
       action: AUDIT_ACTIONS.ALLOCATION_SWITCHED,
       entityType: 'allocation',
-      entityId: result.moved[0]?.allocationId ?? learnerId,
-      metadata: { learnerId, fromTutorId, toTutorId, outcome, ...(reason ? { reason } : {}) }
+      entityId: allocationId ?? learnerId,
+      metadata: {
+        learnerId,
+        fromTutorId,
+        toTutorId,
+        outcome,
+        ...(courseId ? { courseId } : {}),
+        ...(reason ? { reason } : {})
+      }
     });
   } catch (error) {
     console.error('[allocation] failed to audit the switch (switch still done):', error);
   }
 
-  return { outcome, allocationId: result.moved[0]?.allocationId ?? null };
+  return { outcome, allocationId };
 }
 
 export type MoveLearnerOutcome = 'moved' | 'alreadyWithTarget' | 'notAllocated';

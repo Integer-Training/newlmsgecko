@@ -14,6 +14,12 @@ export const AUDIT_ACTIONS = {
   ALLOCATION_REMOVED: 'allocation.removed',
   // A learner handed from one tutor to another (ids + outcome + optional reason; never names/emails).
   ALLOCATION_SWITCHED: 'allocation.switched',
+  // A tutor link's course scope changed (learner id + tutor id + course ids + scoped flag; never names/emails).
+  ALLOCATION_SCOPE_CHANGED: 'allocation.scope_changed',
+  // Manage-courses: an admin enrols a learner in / withdraws a learner from a course (learner id + course id
+  // only; withdrawal keeps the membership row + all work, it only flips the course role to WITHDRAWN).
+  ENROLMENT_ADDED: 'enrolment.added',
+  ENROLMENT_WITHDRAWN: 'enrolment.withdrawn',
   // Phase 3 — learner coursework submission (ids + counts only; never file names/contents).
   COURSEWORK_SUBMITTED: 'coursework.submitted',
   // Phase 3 — tutor marking (submission id + version + result value only; NEVER the feedback text).

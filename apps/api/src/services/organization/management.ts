@@ -11,21 +11,15 @@ import {
   listOrgTutorMembersFull,
   type OrgMemberRow
 } from '@cio/db/queries/organization';
-import { listAllocationsByOrg } from '@cio/db/queries/allocation';
+import { listAllocationsByOrg, listTutorLinksForLearners, type LearnerTutorLink } from '@cio/db/queries/allocation';
 import { getCoursesForLearners, getEnrolmentsForLearners } from '@cio/db/queries/caseload';
 import { getUnitTimeForLearners } from '@cio/db/queries/caseload';
 import { getLastSeenForUserIds } from '@cio/db/queries/analytics';
 import { getCachedOnlineMembers, getCachedOrgCounts } from '@api/services/dash/online-presence';
-import { getCourseEnrolmentTarget, listAllCoursesForOrg } from '@cio/db/queries/onboarding';
-import {
-  addCourseMember,
-  listOrgTutorCourseAssignments,
-  listTutorCourses,
-  setTutorCourseAssignments
-} from '@cio/db/queries/course';
-import { ensureComplianceEnrollmentRecordsForProfiles } from '@api/services/course/compliance';
+import { listAllCoursesForOrg } from '@cio/db/queries/onboarding';
+import { listOrgTutorCourseAssignments, listTutorCourses, setTutorCourseAssignments } from '@cio/db/queries/course';
 import { createOrgUser } from '@api/services/organization/users';
-import { createTutorAllocation } from '@api/services/organization/allocation';
+import { enrolNewLearner, validateNewLearnerEnrolments } from '@api/services/organization/learner-courses';
 import { getOrganizationMemberByIdAndOrg } from '@cio/db/queries/organization';
 import { getOrgMemberRoleId } from '@cio/db/queries/allocation';
 import { getProfileById } from '@cio/db/queries/auth';
@@ -61,6 +55,11 @@ export interface CourseRef {
   courseId: string;
   title: string;
 }
+/** A learner's enrolled course with the tutor(s) whose link covers it ("Course — Tutor"); `noTutor` = nobody covers it. */
+export interface LearnerCourseRef extends CourseRef {
+  tutors: { tutorId: string; name: string | null; status: string | null }[];
+  noTutor: boolean;
+}
 export interface LearnerMgmtRow {
   memberId: number;
   userId: string;
@@ -71,7 +70,7 @@ export interface LearnerMgmtRow {
   tutorName: string | null;
   /** All allocated tutors, oldest allocation first (tutorName = the first). */
   tutors: { tutorId: string; name: string | null }[];
-  courses: CourseRef[];
+  courses: LearnerCourseRef[];
   courseCount: number;
   kind: LearnerKind;
   timeSpentSeconds: number;
@@ -90,12 +89,13 @@ export async function getLearnerManagement(actor: Actor): Promise<LearnerManagem
   const members = await listOrgLearnerMembers(orgId);
   const learnerIds = members.map((m) => m.userId);
 
-  const [allocations, enrolments, times, lastSeen, apprenticeIds] = await Promise.all([
+  const [allocations, enrolments, times, lastSeen, apprenticeIds, links] = await Promise.all([
     listAllocationsByOrg(orgId),
     getEnrolmentsForLearners(learnerIds),
     getUnitTimeForLearners(learnerIds),
     getLastSeenForUserIds(learnerIds),
-    listApprenticeLearnerIds(orgId)
+    listApprenticeLearnerIds(orgId),
+    listTutorLinksForLearners(learnerIds)
   ]);
   const apprentices = new Set(apprenticeIds);
 
@@ -110,11 +110,20 @@ export async function getLearnerManagement(actor: Actor): Promise<LearnerManagem
     list.push({ tutorId: a.tutorId, name: a.tutorName });
     tutorsByLearner.set(a.learnerId, list);
   }
-  // learner → courses.
-  const coursesByLearner = new Map<string, CourseRef[]>();
+  // learner → courses, each with the tutor(s) whose link covers it (an unscoped link covers every course).
+  const linksByLearner = new Map<string, LearnerTutorLink[]>();
+  for (const l of links) {
+    const list = linksByLearner.get(l.learnerId) ?? [];
+    list.push(l);
+    linksByLearner.set(l.learnerId, list);
+  }
+  const coursesByLearner = new Map<string, LearnerCourseRef[]>();
   for (const e of enrolments) {
+    const tutors = (linksByLearner.get(e.learnerId) ?? [])
+      .filter((l) => !l.scoped || l.courseIds.includes(e.courseId))
+      .map((l) => ({ tutorId: l.tutorId, name: l.tutorName, status: l.tutorStatus }));
     const list = coursesByLearner.get(e.learnerId) ?? [];
-    list.push({ courseId: e.courseId, title: e.title });
+    list.push({ courseId: e.courseId, title: e.title, tutors, noTutor: tutors.length === 0 });
     coursesByLearner.set(e.learnerId, list);
   }
   // learner → total seconds.
@@ -191,22 +200,32 @@ export async function getTutorManagement(actor: Actor): Promise<TutorManagement>
     assignedByTutor.set(a.tutorId, map);
   }
 
-  // All allocated learners' enrolments once → per-learner courses, then aggregate distinct per tutor.
+  // All allocated learners' enrolments once → per-learner courses, then aggregate distinct per tutor. A SCOPED link
+  // only counts the courses it covers (so tutor B isn't credited with course 1 of a learner it only handles on course 2).
   const allLearnerIds = [...new Set(allocations.map((a) => a.learnerId))];
-  const enrolments = await getEnrolmentsForLearners(allLearnerIds);
+  const [enrolments, links] = await Promise.all([
+    getEnrolmentsForLearners(allLearnerIds),
+    listTutorLinksForLearners(allLearnerIds)
+  ]);
   const coursesByLearner = new Map<string, CourseRef[]>();
   for (const e of enrolments) {
     const list = coursesByLearner.get(e.learnerId) ?? [];
     list.push({ courseId: e.courseId, title: e.title });
     coursesByLearner.set(e.learnerId, list);
   }
+  const scopeByTutorLearner = new Map<string, Set<string> | 'all'>();
+  for (const l of links)
+    scopeByTutorLearner.set(`${l.tutorId}:${l.learnerId}`, l.scoped ? new Set(l.courseIds) : 'all');
 
   const rows: TutorMgmtRow[] = members.map((m) => {
     const learners = learnersByTutor.get(m.userId) ?? new Set<string>();
     // Courses = directly-assigned (taught) courses ∪ courses derived from allocated learners' enrolments.
     const courseMap = new Map<string, string>(assignedByTutor.get(m.userId) ?? new Map());
     for (const learnerId of learners) {
-      for (const c of coursesByLearner.get(learnerId) ?? []) courseMap.set(c.courseId, c.title);
+      const scope = scopeByTutorLearner.get(`${m.userId}:${learnerId}`) ?? 'all';
+      for (const c of coursesByLearner.get(learnerId) ?? []) {
+        if (scope === 'all' || scope.has(c.courseId)) courseMap.set(c.courseId, c.title);
+      }
     }
     return {
       memberId: m.memberId,
@@ -336,8 +355,11 @@ export interface CreateLearnerInput {
   firstName: string;
   lastName: string;
   email: string;
-  courseId: string;
-  tutorId: string;
+  /** Legacy single-course form (kept for old clients); both are required together when `enrolments` is absent. */
+  courseId?: string;
+  tutorId?: string;
+  /** 1–20 courses, each with its tutor. The FIRST enrolment's tutor is the learner's primary (oldest) tutor. */
+  enrolments?: { courseId: string; tutorId: string }[];
 }
 export interface CreateResult {
   userId: string;
@@ -345,7 +367,10 @@ export interface CreateResult {
   temporaryPassword: string;
 }
 
-/** Create a learner (auto-gen password revealed), enrol into a course + allocate a tutor (both required). Admin. */
+/**
+ * Create a learner (auto-gen password revealed), enrol into course(s) + allocate each course's tutor. Admin. Accepts the
+ * legacy single `courseId` + `tutorId` or the new `enrolments` list (the first one's tutor is the primary).
+ */
 export async function createLearner(actor: Actor, input: CreateLearnerInput): Promise<CreateResult> {
   assertAdmin(actor);
   const orgId = actor.orgId;
@@ -353,22 +378,27 @@ export async function createLearner(actor: Actor, input: CreateLearnerInput): Pr
   if (!name) throw new AppError('A name is required', ErrorCodes.VALIDATION_ERROR, 400, 'firstName');
   const email = input.email.trim().toLowerCase();
 
-  // A learner is always enrolled in a course and assigned a tutor — validate BOTH before creating the
-  // account so a bad id doesn't leave an orphan. Course must belong to this org and be published; the
-  // tutor↔learner allocation validates the tutor's role in createTutorAllocation.
-  const target = await getCourseEnrolmentTarget(input.courseId);
-  if (!target || target.orgId !== orgId) throw new AppError('Course not found', ErrorCodes.NOT_FOUND, 404, 'courseId');
-  if (!target.isPublished) {
-    throw new AppError('You can only enrol into a published course', ErrorCodes.VALIDATION_ERROR, 400, 'courseId');
+  // A learner is always enrolled in at least one course with a tutor. The new `enrolments` list also requires each
+  // tutor to be on that course's team; the legacy pair keeps its old rule (any active tutor of the org).
+  const useList = !!input.enrolments?.length;
+  const enrolments = useList
+    ? input.enrolments!
+    : input.courseId && input.tutorId
+      ? [{ courseId: input.courseId, tutorId: input.tutorId }]
+      : [];
+  if (enrolments.length === 0) {
+    throw new AppError('Choose at least one course and its tutor', ErrorCodes.VALIDATION_ERROR, 400, 'enrolments');
   }
+
+  // Validate EVERYTHING before creating the account so a bad id doesn't leave an orphan: each course must belong to
+  // this org and be published; each tutor must be an active tutor of this org.
+  await validateNewLearnerEnrolments(actor, enrolments, useList);
 
   const { userId, temporaryPassword } = await createOrgUser(orgId, actor, { name, email, roleId: ROLE.STUDENT });
 
-  // Allocate BEFORE enrolling: addCourseMember fires the "learner joined" email to admins + the learner's
-  // allocated tutors, so the allocation must already exist for the tutor to be notified.
-  await createTutorAllocation(orgId, actor, { tutorId: input.tutorId, learnerId: userId });
-  await addCourseMember(input.courseId, { profileId: userId, roleId: ROLE.STUDENT, email });
-  await ensureComplianceEnrollmentRecordsForProfiles([input.courseId], [userId]);
+  // Enrol + allocate (one transaction per course, in order, so the first course's tutor is the primary tutor) and
+  // write the compliance records. Same logic as Manage courses.
+  await enrolNewLearner(actor, userId, email, enrolments, useList);
 
   return { userId, name, temporaryPassword };
 }

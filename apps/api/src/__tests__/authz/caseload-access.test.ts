@@ -11,6 +11,8 @@ vi.mock('@cio/db/queries/allocation', () => ({
   listLearnersForTutor: vi.fn(),
   listAllocatedLearnersForOrg: vi.fn(),
   isTutorAllocatedToLearner: vi.fn(),
+  getTutorScopesForLearners: vi.fn(async () => new Map()),
+  getTutorCourseScope: vi.fn(async () => 'all'),
   isCourseTutorForLearner: vi.fn(async () => false),
   isCourseTutor: vi.fn(async () => false)
 }));

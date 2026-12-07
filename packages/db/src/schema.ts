@@ -12,6 +12,7 @@ import {
   pgEnum,
   pgTable,
   pgView,
+  primaryKey,
   serial,
   text,
   timestamp,
@@ -3996,6 +3997,9 @@ export const tutorAllocation = pgTable(
     tutorId: uuid('tutor_id').notNull(),
     learnerId: uuid('learner_id').notNull(),
     createdBy: uuid('created_by'),
+    // false = the link covers ALL of the learner's courses (every pre-existing row). true = ONLY the courses
+    // listed in tutor_allocation_course (none listed = no course access — fails closed).
+    scoped: boolean('scoped').default(false).notNull(),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
   },
   (table) => [
@@ -4022,6 +4026,31 @@ export const tutorAllocation = pgTable(
     unique('tutor_allocation_pair_unique').on(table.tutorId, table.learnerId),
     index('idx_tutor_allocation_tutor').on(table.tutorId),
     index('idx_tutor_allocation_learner').on(table.learnerId)
+  ]
+);
+
+// Per-course scope of a tutor_allocation link (only read when tutor_allocation.scoped = true). One row per
+// (link, course) the tutor handles for that learner. Cascades with the link and with the course.
+export const tutorAllocationCourse = pgTable(
+  'tutor_allocation_course',
+  {
+    allocationId: uuid('allocation_id').notNull(),
+    courseId: uuid('course_id').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull()
+  },
+  (table) => [
+    foreignKey({
+      columns: [table.allocationId],
+      foreignColumns: [tutorAllocation.id],
+      name: 'tutor_allocation_course_allocation_id_fkey'
+    }).onDelete('cascade'),
+    foreignKey({
+      columns: [table.courseId],
+      foreignColumns: [course.id],
+      name: 'tutor_allocation_course_course_id_fkey'
+    }).onDelete('cascade'),
+    primaryKey({ columns: [table.allocationId, table.courseId], name: 'tutor_allocation_course_pkey' }),
+    index('idx_tutor_allocation_course_course').on(table.courseId)
   ]
 );
 

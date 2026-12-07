@@ -89,7 +89,10 @@ vi.mock('@api/services/apprenticeship/notifications', () => ({
   }
 }));
 vi.mock('@api/services/organization/users', () => ({ createOrgUser: vi.fn() }));
-vi.mock('@api/services/organization/allocation', () => ({ createTutorAllocation: vi.fn() }));
+vi.mock('@api/services/organization/allocation', () => ({
+  createTutorAllocation: vi.fn(),
+  ensureNamedTutorLinkUnscoped: vi.fn(async () => ({ widened: false }))
+}));
 vi.mock('@cio/core/utils/s3', () => ({
   generateDocumentUploadPresignedUrl: vi.fn(async () => 'https://upload.test/put'),
   generateDocumentDownloadPresignedUrls: vi.fn(async (keys: string[]) =>

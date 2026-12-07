@@ -460,7 +460,7 @@ export const courseRouter = new Hono()
         // learner read a classmate's per-unit grades by supplying their profileId. Self / Admin / Manager /
         // allocated-Tutor only (composed predicate).
         const actor = c.get('actor') as Actor;
-        if (!(await canReadLearnerProgress(actor, profileId))) {
+        if (!(await canReadLearnerProgress(actor, profileId, courseId))) {
           throw new AppError("You cannot view another learner's progress", ErrorCodes.FORBIDDEN, 403);
         }
         const progress = await getCourseProgress(courseId, profileId);

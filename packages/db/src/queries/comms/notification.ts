@@ -1,6 +1,20 @@
 import * as schema from '@db/schema';
 
-import { and, db, desc, eq, gte, inArray, isNull, ne, notExists, or, sql, type DbOrTxClient } from '@db/drizzle';
+import {
+  and,
+  db,
+  desc,
+  eq,
+  exists,
+  gte,
+  inArray,
+  isNull,
+  ne,
+  notExists,
+  or,
+  sql,
+  type DbOrTxClient
+} from '@db/drizzle';
 
 // PearlLMS Phase 6 — in-app notification centre queries (docs/COMMS-MODEL.md §4-5). The centre is strictly
 // SELF-scoped: every read/mutation is filtered by user_id at the query layer; there is no cross-user path.
@@ -260,9 +274,25 @@ export async function markTutorNotificationsReadForLearners(
         schema.tutorAllocation,
         and(eq(schema.tutorAllocation.learnerId, cs.learnerId), eq(schema.tutorAllocation.tutorId, tutorId))
       )
+      .innerJoin(schema.lesson, eq(schema.lesson.id, cs.lessonId))
       .where(
         and(
           inArray(cs.lessonId, lessonIds),
+          // Only submissions in a course the tutor's link still COVERS keep the alert (unscoped = every course).
+          or(
+            eq(schema.tutorAllocation.scoped, false),
+            exists(
+              client
+                .select({ one: sql`1` })
+                .from(schema.tutorAllocationCourse)
+                .where(
+                  and(
+                    eq(schema.tutorAllocationCourse.allocationId, schema.tutorAllocation.id),
+                    eq(schema.tutorAllocationCourse.courseId, schema.lesson.courseId)
+                  )
+                )
+            )
+          ),
           sql`${cs.version} = (select max(s2.version) from coursework_submission s2 where s2.learner_id = ${cs.learnerId} and s2.lesson_id = ${cs.lessonId})`,
           notExists(
             client

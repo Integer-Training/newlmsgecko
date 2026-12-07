@@ -42,7 +42,7 @@ describe('notifyEvidenceSubmitted', () => {
       { tutorId: 't2', email: null }
     ] as never);
     await notifyEvidenceSubmitted({ evidenceId: 'ev-1', learnerId: 'l-1' });
-    expect(listTutorsForLearner).toHaveBeenCalledWith('l-1');
+    expect(listTutorsForLearner).toHaveBeenCalledWith('l-1', undefined, { unscopedOnly: true });
     expect(emitNotification).toHaveBeenCalledWith({
       type: 'appr.evidence.submitted',
       recipients: [{ userId: 't1' }, { userId: 't2' }],
@@ -153,7 +153,7 @@ describe('notifyGatewayReady', () => {
     ] as never);
     vi.mocked(listOrgAdminIds).mockResolvedValue(['a1', 'a2']);
     await notifyGatewayReady({ enrolmentId: 'enr-1', learnerId: 'l-1', organizationId: 'org-1' });
-    expect(listTutorsForLearnerInOrg).toHaveBeenCalledWith('l-1', 'org-1');
+    expect(listTutorsForLearnerInOrg).toHaveBeenCalledWith('l-1', 'org-1', { unscopedOnly: true });
     expect(listOrgAdminIds).toHaveBeenCalledWith('org-1');
     expect(emitNotification).toHaveBeenCalledTimes(1);
     expect(emitNotification).toHaveBeenCalledWith({

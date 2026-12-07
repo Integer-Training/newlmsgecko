@@ -646,7 +646,7 @@ Tutor = allocated ∩ enrolled (may be empty), anyone else 403. Learner-level ch
 | Attendance POST | any staff, any student | Admin, or allocated Tutor; student + lesson must belong to the path course |
 | Agent usage + tutor-usage leaderboards/summary | any org member (incl. learners) | org Admin |
 | Cohort members / goals | cohort team | members list filtered per viewer; goals + member edits Admin-only |
-| Quiz-submission + learner-joined emails | every course-team tutor | course Admins + the learner's allocated tutors (`createLearner` now allocates before enrolling so the tutor is notified) |
+| Quiz-submission + learner-joined emails | every course-team tutor | course Admins + the learner's allocated tutors (`createLearner` / Manage courses enrol and allocate in ONE transaction, and mail only after the commit, so the tutor is notified — per course since §8.1) |
 | Admin overview | — | "Unallocated learners" warning (active, org-role learner, enrolled, no allocation; capped list of 25) |
 
 **Switch tutor / Move learners (Admin only, 2026-11-17).** `POST /organization/allocations/switch` replaces ONE tutor
@@ -660,8 +660,122 @@ see COMMS-MODEL.md D4. **Edit details:** `PUT /organization/users/:memberId/deta
 only) updates the name in BOTH `user.name` and `profile.fullname` in one transaction; email is never editable here.
 
 Edge cases: reallocation → the old tutor loses all access immediately, including reading their old message thread
-(results keep `recordedBy`); allocation is
-per learner, not per course (a learner on two courses is visible to their tutor on both — known limit);
-co-tutors (2 allocations) both see the learner. **Open (single-org prod, logged for hardening):** several
+(results keep `recordedBy`); a tutor link is per learner and — since manage-courses (§8.1) — optionally **per course** (a learner on two
+courses can have a different tutor on each; an unscoped link still covers all of the learner's courses);
+co-tutors (2 allocations) both see the learner (on the courses each covers). **Open (single-org prod, logged for hardening):** several
 pre-existing Admin routes (`/caseload/courses/*`, `/course/:id/members`, `/mark`, `/submission/*`) are not
 bound to the course's org — only matters once a second organization exists.
+
+### 8.1 Per-course tutor scope — "Manage courses" (2026-12-01)
+
+**Owner rule (strict per-course):** when a learner has a different tutor on each course, tutor B sees/marks only
+course 2 and tutor A only course 1. Nothing changes for any existing learner: every pre-existing link is
+**unscoped** (= all of the learner's courses), so behaviour is identical until an admin assigns a different tutor to
+one of a learner's courses.
+
+**Model.** `tutor_allocation` stays ONE row per tutor↔learner pair (`tutor_allocation_pair_unique`; switch/move, the
+create 409 and the email readers all rely on it). Migration `0044` (Gecko; Pearl's 0030) adds `tutor_allocation.scoped boolean NOT NULL
+DEFAULT false` and `tutor_allocation_course(allocation_id → cascade, course_id → cascade, PK both)`:
+
+| Link | Meaning |
+|---|---|
+| `scoped = false` (every existing row) | the tutor covers **all** of the learner's enrolled courses — **unscoped = all courses** |
+| `scoped = true` + rows | only the listed courses |
+| `scoped = true`, no rows | **no course access** — fails closed (the link still counts for messaging) |
+
+**Canonical save.** A tutor who covers ALL of the learner's enrolled courses is stored unscoped; otherwise scoped with
+the explicit list ("all" is judged against every course the learner is a member of — enrolled **and** withdrawn — so a
+withdrawn course never leaks to a tutor who only held the others). A learner with one tutor who gets a second course with the same tutor causes **no link change**.
+Tutor A (all courses) + tutor B assigned course 2 → in the same transaction A becomes scoped to the other courses, A
+loses course 2 immediately and A's unread course-2 bell items are cleared.
+
+**One primitive, every course-specific check passes the course** (`packages/db/src/queries/allocation/allocation.ts`,
+`middlewares/guards/ownership.ts`):
+
+- `isAllocatedTutor(actor, learnerId, courseId?)` / `isTutorAllocatedToLearner(tutor, learner, courseId?)`: **with** a
+  course the link must also *cover* it; **without** one it means "ANY link" — used **only** for messaging and identity.
+  Never use the course-less form for a course-specific decision.
+- `getTutorCourseScope(tutor, learner)` → `'all' | Set<courseId> | null`; batched `getTutorScopesForLearners(tutor, ids?)`;
+  `listTutorsForLearner(learner, courseId?)`; scope-aware `listAllocatedLearnerIdsForCourse` / `isTutorAllocatedToCourse`.
+- Pure helpers in `services/caseload/tutor-scope.ts` (`scopeCoversCourse`, `scopeReachesAnyCourse`, `hasScopedLinks`);
+  callers only filter when at least one of the tutor's links is actually scoped, so the unscoped path is untouched.
+
+| Surface | Per-course rule |
+|---|---|
+| Coursework read, downloads (submission **and** tutor-feedback files; per-request memo keyed learner+course) | `canReadCoursework` checks the **submission's** course |
+| Marking (`recordResult`), feedback upload (`presignFeedbackUploads`) | the submission's course |
+| Caseload queue + learner detail | rows/units only for covered courses; **403 when no course is in scope** |
+| Tutor pipeline / admin-overview per-tutor numbers, progression list + detail | covered (learner, course) pairs only; detail 403 when no course in scope |
+| Attendance POST, compliance learner history, video-recording playback | the path course |
+| Course roster (submissions grid, ZIP, member visibility) | via `visibleLearnerIdsForCourse` → scope-aware `listAllocatedLearnerIdsForCourse` |
+| Notification **recipients** (submission, quiz, "learner joined") | `listTutorsForLearner(learner, course)` — only the tutor(s) covering that course |
+| Notification centre | a `submission.created` row names the learner only if that course is in the tutor's scope; `message.received` uses ANY link |
+| **Stay learner-level (any link)** | messaging (one conversation per tutor↔learner pair), ID verification, announcements, learner dashboard / tutor-feedback — these gain a `courses[]` label per tutor (display only, never an access decision) |
+
+**Other rules.** Removing a course drops it from every tutor's scope; a **scoped tutor left with no course loses the
+link** and their thread is archived (`archiveThreadForPair`, read-only history kept). Switch tutor A→B: B inherits A's
+scope (merged if B already has a link); optional "only this course". Move learners transfers scope inside
+`moveAllocationsTx`. A tutor removed from a course team while still assigned warns (lists the affected learners)
+rather than blocking — access follows the link. A **deactivated tutor** cannot be picked (an existing one is flagged).
+Enrolments added through a course's **People** page are covered only by unscoped tutors: if every tutor is scoped the
+learner shows "No tutor for this course" and joins the admin overview **Unallocated** warning.
+
+### 8.2 Withdrawn learner — role 5 `WITHDRAWN` (2026-12-01)
+
+"Remove a course" must not delete the course membership row (that cascades away `course_completion_record` — completion
+and certificate date — and fails for learners with attendance/comments/newsfeed rows). Instead the membership is
+**withdrawn by role swap**: `groupmember.role_id` 3 → **5 WITHDRAWN** (seeded by `0044`). Re-adding flips it back to 3,
+so all work, marks, progress and certificates return.
+
+- `WITHDRAWN` (`ROLE.WITHDRAWN = 5`, `@cio/utils/constants`) is a **course-membership marker only** — never an
+  organization-member role, never an actor role (`roleIdToName(5)` → `null`).
+- Every `role_id = 3` query already excludes them. The membership predicates with **no** role filter were patched:
+  `isUserCourseMember`, `isCourseGroupMember`, `isUserCourseMemberOrOrgAdmin`, `getGroupMemberIdByCourseAndProfile`.
+- **No access:** `courseMemberMiddleware` → 403 *"Your enrolment in this course was withdrawn. Please contact your
+  administrator."* (program-backfill is not consulted). Content read, submit and downloads follow the membership predicates.
+- **Links cannot re-enrol:** an invite link (`acceptStudentInvite`) or the public join link (`enrollInCourse`) for a
+  withdrawn learner → 403 with the same message, and the invite is **not consumed** (the transaction rolls back).
+  Re-enrolment is an admin action (Manage courses) only.
+- The course **People** list (and the v1 API behind it) excludes role 5.
+
+### 8.2a Apprenticeship vs course scope (Gecko-only; owner decisions 6a-9a)
+
+In Gecko the `tutor_allocation` row is ALSO the apprentice's **named tutor**, so the course scope and the apprenticeship
+module share one table and these rules keep them from colliding:
+
+- **Apprenticeship screens and `appr.*` alerts are for whole-learner (UNSCOPED, `scoped = false`) tutors and programme
+  tutors only.** A tutor limited to ONE regular course by Manage courses does not see the portfolio, evidence, OTJ, reviews,
+  onboarding or gateway of the same learner and gets no `appr.*` notification. Denied requests answer 404 exactly like a
+  tutor with no link. Implemented once: `isAllocatedTutor(actor, learner, undefined, { unscopedOnly: true })`
+  (`services/apprenticeship/access.ts`), `listTutorsForLearner[InOrg](..., { unscopedOnly: true })` (notifications,
+  onboarding, maintenance scans) and `and ta.scoped = false` in every raw `tutor_allocation` read of
+  `queries/apprenticeship/{tutors,summary,enrolment}.ts`. Messaging, ID verification, announcements and the learner's own
+  tutor cards stay "any link".
+- **The named tutor is protected.** Manage courses and "switch tutor for one course" never narrow, scope or delete the
+  whole-learner link of a learner with an active apprenticeship (`listProtectedNamedTutorIds`): the named tutor keeps
+  covering every course alongside the course's chosen tutor. Switching ONE course away from that tutor is refused
+  (409 "…is the apprenticeship tutor for this learner…"); switching the whole learner is unchanged. `addNamedTutor` and
+  apprenticeship enrolment force the link unscoped (`ensureNamedTutorLinkUnscoped`), and `getAllocationIdForPair` only
+  sees unscoped links, so the apprenticeship screens can never delete a course tutor's link.
+- **Removing a course from an apprentice has no rule yet** (apprenticeships do not enrol on courses; `appr_programme` /
+  `appr_enrolment` carry no course id). A `SEAM(appr-course-link)` comment in `services/organization/learner-courses.ts`
+  marks where to add one.
+- **Two independent withdrawals:** apprenticeship withdrawal (`appr_enrolment.withdrawn_at`) and course withdrawal
+  (`groupmember.role_id = 5`) never update each other. `countRegularCourses` ignores role 5.
+
+### 8.3 Admin endpoints (Admin only; Manager / Tutor / Learner 403, anonymous 401, other org 404)
+
+| Endpoint | What |
+|---|---|
+| `GET /organization/management/learners/:memberId/courses` | `{ version, learner, courses[{courseId,title,status: enrolled/withdrawn,tutors[],teamTutors[]}], assignable[{courseId,title,previouslyEnrolled,teamTutors[]}], namedTutorIds[] }` (Gecko: `namedTutorIds` = the apprenticeship tutors Manage courses never changes; `:memberId` = the learner's organizationmember id) |
+| `PUT /organization/management/learners/:memberId/courses` | body `{ version, courses:[{courseId,tutorId}] }` (≤50, unique courseId): **declarative + idempotent**, one transaction under a row lock; courses absent from the list are withdrawn. Stale `version` → **409** "refresh" (an identical double-click is a no-op 200). Validates: course in this org and published (unless already enrolled), tutor an ACTIVE org tutor **on that course's team** (else 400) |
+| `POST /organization/management/courses/:courseId/team` | `{ tutorId }` adds an existing active tutor to the course team (idempotent) — the "Add a tutor to this course" action |
+| `POST /organization/management/learners` | create-learner now takes `enrolments:[{courseId,tutorId}]` (1–20); the legacy `courseId`+`tutorId` still works; both go through the same service |
+
+After commit (best-effort — a failure here never fails the request): compliance records for new enrolments, clearing the
+losing tutors' bell items, audit rows, and the new-course email to that course's recipients only. **Audit** (ids only,
+never names/emails): `enrolment.added`, `enrolment.withdrawn`, `allocation.scope_changed`
+(`{learnerId, tutorId, courseIds, linkRemoved}`; it records a change in a tutor's *effective* course coverage, so it also
+fires when an unscoped tutor's coverage grows with a new course even though the stored link row is unchanged). Tests:
+`authz/allocation-course-scope(.views).test.ts` (tutor × course × surface matrix + parity),
+`authz/learner-courses-{authz,service}.test.ts`, `authz/withdrawn-learner.test.ts`, `hygiene/manage-courses-migration.test.ts`; Gecko-only: `authz/named-tutor-protection.test.ts`, `authz/apprenticeship-course-scope.test.ts`, `allocation-switch-named-tutor.test.ts`, `apprenticeship-course-scope-db.test.ts` (opt-in real DB).

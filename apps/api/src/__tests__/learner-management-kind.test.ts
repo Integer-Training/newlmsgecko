@@ -19,6 +19,7 @@ vi.mock('@cio/db/queries/organization', () => ({
 }));
 vi.mock('@cio/db/queries/allocation', () => ({
   listAllocationsByOrg: vi.fn(async () => []),
+  listTutorLinksForLearners: vi.fn(async () => []),
   getOrgMemberRoleId: vi.fn()
 }));
 vi.mock('@cio/db/queries/caseload', () => ({
@@ -41,7 +42,10 @@ vi.mock('@cio/db/queries/course', () => ({
 }));
 vi.mock('@api/services/course/compliance', () => ({ ensureComplianceEnrollmentRecordsForProfiles: vi.fn() }));
 vi.mock('@api/services/organization/users', () => ({ createOrgUser: vi.fn() }));
-vi.mock('@api/services/organization/allocation', () => ({ createTutorAllocation: vi.fn() }));
+vi.mock('@api/services/organization/allocation', () => ({
+  createTutorAllocation: vi.fn(),
+  ensureNamedTutorLinkUnscoped: vi.fn(async () => ({ widened: false }))
+}));
 vi.mock('@cio/db/queries/auth', () => ({ getProfileById: vi.fn() }));
 vi.mock('@cio/db/auth', () => ({ mintLoginLinkToken: vi.fn() }));
 vi.mock('@cio/db/audit', () => ({ recordAudit: vi.fn(), AUDIT_ACTIONS: {} }));

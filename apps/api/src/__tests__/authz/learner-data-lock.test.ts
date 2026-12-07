@@ -182,7 +182,7 @@ describe('attendance POST — admin, or tutor for an ALLOCATED learner in the pa
 
   it('allocated tutor → 201', async () => {
     expect((await call('POST', '/course/c-1/attendance', 'tutor', body)).status).toBe(201);
-    expect(isTutorAllocatedToLearner).toHaveBeenCalledWith('u-tutor', 'p-learner');
+    expect(isTutorAllocatedToLearner).toHaveBeenCalledWith('u-tutor', 'p-learner', 'c-1');
   });
 
   it('unallocated tutor → 403', async () => {
@@ -263,7 +263,7 @@ describe('static wiring — other locked routes', () => {
     const s = src('services/submission/submission.ts');
     const i = s.indexOf('async function sendExerciseSubmissionUpdateEmail');
     const body = s.slice(i, i + 3500);
-    expect(body).toContain('listTutorsForLearner(student.id)');
+    expect(body).toContain('listTutorsForLearner(student.id, courseId)');
     expect(body).toContain('getCourseAdminTeachers(courseId)');
     expect(body).toContain('/caseload/courses/');
     expect(body).not.toContain('resolveActor');

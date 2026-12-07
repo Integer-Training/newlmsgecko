@@ -1,5 +1,7 @@
 import * as schema from '@db/schema';
-import { and, eq, inArray, or, sql } from 'drizzle-orm';
+import { and, eq, inArray, ne, or, sql } from 'drizzle-orm';
+
+import { ROLE } from '@cio/utils/constants';
 import { db } from '@db/drizzle';
 
 export interface LMSExerciseQueryResult {
@@ -62,7 +64,14 @@ export async function getLMSExercises(profileId: string, orgId: string): Promise
       .from(schema.course)
       .innerJoin(schema.group, eq(schema.course.groupId, schema.group.id))
       .innerJoin(schema.groupmember, eq(schema.group.id, schema.groupmember.groupId))
-      .where(and(eq(schema.group.organizationId, orgId), eq(schema.groupmember.profileId, profileId)));
+      .where(
+        and(
+          eq(schema.group.organizationId, orgId),
+          eq(schema.groupmember.profileId, profileId),
+          // A withdrawn learner (role 5) no longer sees that course's exercises.
+          ne(schema.groupmember.roleId, ROLE.WITHDRAWN)
+        )
+      );
 
     if (coursesWithMembership.length === 0) {
       return [];

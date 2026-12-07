@@ -13,6 +13,7 @@ import {
 } from '@cio/db/queries/course/invite';
 import { createOrganizationMember, getOrganizationMemberIdByOrgAndProfile } from '@cio/db/queries/organization';
 import { addGroupMember, getGroupMemberIdByGroupAndProfile } from '@cio/db/queries/group';
+import { getLearnerCourseMembershipTx } from '@cio/db/queries/allocation';
 import {
   getCourseById,
   getCourseWithOrgData,
@@ -169,6 +170,17 @@ function getNormalizedRecipients(
   }
 
   return { valid, invalid, duplicates };
+}
+
+/** Shown when a withdrawn learner (membership role WITHDRAWN) tries to join the course again through a link. */
+const WITHDRAWN_ENROLMENT_MESSAGE = 'Your enrolment in this course was withdrawn. Please contact your administrator.';
+
+/** 403 if this learner's membership row in the course is WITHDRAWN (re-enrolment is an admin action, never a link). */
+async function assertNotWithdrawn(client: DbOrTxClient, courseId: string, learnerId: string): Promise<void> {
+  const membership = await getLearnerCourseMembershipTx(client, learnerId, courseId);
+  if (membership && membership.roleId === ROLE.WITHDRAWN) {
+    throw new AppError(WITHDRAWN_ENROLMENT_MESSAGE, ErrorCodes.FORBIDDEN, 403);
+  }
 }
 
 function hashToken(token: string): string {
@@ -680,6 +692,8 @@ export async function enrollInCourse(
   const existingMemberId = await getGroupMemberIdByGroupAndProfile(groupId, user.id);
 
   if (existingMemberId) {
+    // A withdrawn learner keeps their membership row: a join link must NOT silently re-enrol them.
+    await assertNotWithdrawn(db, courseId, user.id);
     await ensureComplianceEnrollmentRecordsForProfiles([courseId], [user.id]);
 
     return {
@@ -968,6 +982,9 @@ export async function acceptStudentInvite(token: string, user: TAuthUser, contex
       const existingMemberId = await getGroupMemberIdByGroupAndProfile(course.groupId, user.id, tx);
 
       if (existingMemberId) {
+        // A withdrawn learner keeps their membership row: an invite must NOT silently re-enrol them (and the invite
+        // is not consumed - the throw rolls this transaction back).
+        await assertNotWithdrawn(tx, course.id, user.id);
         await markUserAndProfileEmailVerified(user.id, tx);
 
         await recordInviteAudit(

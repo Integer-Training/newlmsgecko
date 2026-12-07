@@ -226,7 +226,7 @@ export async function getVideoRecordingPlaybackUrl(
   let isReviewer = actor.authenticated && actor.role === 'ADMIN';
   if (!isReviewer && !isOwner && submission.submittedBy) {
     const learner = await getProfileByGroupMemberId(submission.submittedBy);
-    isReviewer = await isAllocatedTutor(actor, learner?.id);
+    isReviewer = await isAllocatedTutor(actor, learner?.id, courseId);
   }
 
   if (!isReviewer && !isOwner) {

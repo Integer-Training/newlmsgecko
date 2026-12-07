@@ -75,7 +75,10 @@ vi.mock('@api/services/apprenticeship/tasks', () => ({
   syncTaskStatuses: vi.fn(async () => undefined)
 }));
 vi.mock('@api/services/organization/users', () => ({ createOrgUser: vi.fn() }));
-vi.mock('@api/services/organization/allocation', () => ({ createTutorAllocation: vi.fn() }));
+vi.mock('@api/services/organization/allocation', () => ({
+  createTutorAllocation: vi.fn(),
+  ensureNamedTutorLinkUnscoped: vi.fn(async () => ({ widened: false }))
+}));
 vi.mock('@cio/core/config/storage', () => ({ getStorageConfig: () => ({ bucketDocuments: 'docs-bucket' }) }));
 vi.mock('@cio/core/config/upload-limits', () => ({
   getUploadLimits: () => ({ documentBytes: 10_000_000, imageBytes: 10_000_000, videoBytes: 100_000_000 })

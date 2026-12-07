@@ -34,7 +34,10 @@ vi.mock('@api/services/apprenticeship/progress', () => ({
   recomputeEnrolment: vi.fn(async () => null)
 }));
 vi.mock('@api/services/organization/users', () => ({ createOrgUser: vi.fn() }));
-vi.mock('@api/services/organization/allocation', () => ({ createTutorAllocation: vi.fn(async () => undefined) }));
+vi.mock('@api/services/organization/allocation', () => ({
+  createTutorAllocation: vi.fn(async () => undefined),
+  ensureNamedTutorLinkUnscoped: vi.fn(async () => ({ widened: false }))
+}));
 vi.mock('@cio/utils/constants', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@cio/utils/constants')>();
   return { ...actual, ROLE: { ...actual.ROLE, TUTOR: 'TUTOR-ROLE', STUDENT: 'TUTOR-ROLE' } };

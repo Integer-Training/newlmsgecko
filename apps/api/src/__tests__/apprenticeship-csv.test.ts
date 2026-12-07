@@ -31,7 +31,10 @@ vi.mock('@cio/db/drizzle', () => ({
 }));
 vi.mock('@api/services/apprenticeship/onboarding', () => ({ ensureOnboardingTypes: vi.fn(async () => undefined) }));
 vi.mock('@api/services/organization/users', () => ({ createOrgUser: vi.fn() }));
-vi.mock('@api/services/organization/allocation', () => ({ createTutorAllocation: vi.fn() }));
+vi.mock('@api/services/organization/allocation', () => ({
+  createTutorAllocation: vi.fn(),
+  ensureNamedTutorLinkUnscoped: vi.fn(async () => ({ widened: false }))
+}));
 vi.mock('@api/services/apprenticeship/notifications', () => ({ notifyGatewayReadyOrRelease: vi.fn() }));
 vi.mock('@api/middlewares/guards/ownership', () => ({ isAllocatedTutor: vi.fn(async () => false) }));
 

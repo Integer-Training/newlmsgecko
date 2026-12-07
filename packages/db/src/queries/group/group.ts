@@ -1,7 +1,7 @@
 import * as schema from '@db/schema';
 
 import { TNewGroup, TNewGroupmember } from '@db/types';
-import { and, asc, eq, inArray, isNotNull, or } from 'drizzle-orm';
+import { and, asc, eq, inArray, isNotNull, ne, or } from 'drizzle-orm';
 
 import { ROLE } from '@cio/utils/constants';
 import { db, runInTransaction, type DbOrTxClient } from '@db/drizzle';
@@ -152,12 +152,19 @@ export const isUserCourseMember = async (
     .from(schema.groupmember)
     .innerJoin(schema.course, eq(schema.course.groupId, schema.groupmember.groupId))
     .innerJoin(schema.group, eq(schema.course.groupId, schema.group.id))
-    .where(and(eq(schema.course.id, courseId), eq(schema.groupmember.profileId, profileId)))
+    .where(
+      and(
+        eq(schema.course.id, courseId),
+        eq(schema.groupmember.profileId, profileId),
+        // A withdrawn learner (role 5) keeps their row but is no longer a member.
+        ne(schema.groupmember.roleId, ROLE.WITHDRAWN)
+      )
+    )
     .limit(1);
 
   return {
     isMember: result.length > 0,
-    organizationId: result[0].organizationId
+    organizationId: result[0]?.organizationId ?? null
   };
 };
 
@@ -171,7 +178,14 @@ export const isCourseGroupMember = async (courseId: string, profileId: string): 
     .select({ id: schema.groupmember.id })
     .from(schema.groupmember)
     .innerJoin(schema.course, eq(schema.course.groupId, schema.groupmember.groupId))
-    .where(and(eq(schema.course.id, courseId), eq(schema.groupmember.profileId, profileId)))
+    .where(
+      and(
+        eq(schema.course.id, courseId),
+        eq(schema.groupmember.profileId, profileId),
+        // A withdrawn learner (role 5) keeps their row but is no longer enrolled.
+        ne(schema.groupmember.roleId, ROLE.WITHDRAWN)
+      )
+    )
     .limit(1);
   return result.length > 0;
 };
@@ -193,7 +207,12 @@ export const isUserCourseMemberOrOrgAdmin = async (courseId: string, profileId: 
     .innerJoin(schema.group, eq(schema.course.groupId, schema.group.id))
     .leftJoin(
       schema.groupmember,
-      and(eq(schema.groupmember.groupId, schema.group.id), eq(schema.groupmember.profileId, profileId))
+      and(
+        eq(schema.groupmember.groupId, schema.group.id),
+        eq(schema.groupmember.profileId, profileId),
+        // A withdrawn learner (role 5) keeps their row but is no longer a member.
+        ne(schema.groupmember.roleId, ROLE.WITHDRAWN)
+      )
     )
     .leftJoin(
       schema.organizationmember,
@@ -334,7 +353,14 @@ export const getGroupMemberIdByCourseAndProfile = async (
     .select({ id: schema.groupmember.id })
     .from(schema.groupmember)
     .innerJoin(schema.course, eq(schema.course.groupId, schema.groupmember.groupId))
-    .where(and(eq(schema.course.id, courseId), eq(schema.groupmember.profileId, profileId)))
+    .where(
+      and(
+        eq(schema.course.id, courseId),
+        eq(schema.groupmember.profileId, profileId),
+        // Resolves the ACTIVE member only — a withdrawn learner (role 5) has no authoring/submitting identity.
+        ne(schema.groupmember.roleId, ROLE.WITHDRAWN)
+      )
+    )
     .limit(1);
 
   return result.length > 0 ? result[0].id : null;

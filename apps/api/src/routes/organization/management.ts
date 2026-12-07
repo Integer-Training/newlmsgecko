@@ -4,6 +4,12 @@ import { handleError } from '@api/utils/errors';
 import { requireAdmin } from '@api/middlewares/guards';
 import { zValidator } from '@hono/zod-validator';
 import { z } from 'zod';
+import {
+  ZCourseTeamAdd,
+  ZLearnerCoursesParam,
+  ZLearnerEnrolments,
+  ZSetLearnerCourses
+} from '@cio/utils/validation/coursework/allocation';
 import { setCookie, setSignedCookie } from 'hono/cookie';
 import {
   createAdmin,
@@ -18,9 +24,11 @@ import {
   setTutorCourses,
   startImpersonation
 } from '@api/services/organization/management';
+import { addTutorToCourseTeam, getLearnerCourses, setLearnerCourses } from '@api/services/organization/learner-courses';
 import { resetUserPassword } from '@api/services/organization/users';
 import { getOrgProgression, getProgressionDetail } from '@api/services/progression/progression';
 import { listPublishedCoursesForOrg } from '@cio/db/queries/onboarding';
+import { listCourseTeamTutors } from '@cio/db/queries/allocation';
 import { listOrgTutors } from '@cio/db/queries/comms';
 
 // Secret for signing the "return to admin" cookie (tamper-proof so a non-admin can't forge it).
@@ -32,14 +40,22 @@ function loginLinkPath(token: string): string {
 // Admin Learner-/Tutor-management. All endpoints requireAdmin (the services also assert ADMIN). Mounted at
 // /organization/management.
 const ZName = z.string().trim().min(1).max(100);
-const ZCreateLearner = z.object({
-  firstName: ZName,
-  lastName: ZName,
-  email: z.string().email(),
-  // A learner is always enrolled in a course and assigned a tutor — both required.
-  courseId: z.string().uuid(),
-  tutorId: z.string().uuid()
-});
+const ZCreateLearner = z
+  .object({
+    firstName: ZName,
+    lastName: ZName,
+    email: z.string().email(),
+    // A learner is always enrolled in at least one course with a tutor: either the new `enrolments` list (1–20,
+    // each course with its tutor; the first one's tutor is the primary) or the legacy single courseId + tutorId.
+    enrolments: ZLearnerEnrolments.optional(),
+    courseId: z.string().uuid().optional(),
+    tutorId: z.string().uuid().optional()
+  })
+  .refine((v) => (v.enrolments?.length ?? 0) > 0 || (!!v.courseId && !!v.tutorId), {
+    message: 'Choose at least one course and its tutor',
+    path: ['enrolments']
+  });
+const ZCourseIdParam = z.object({ courseId: z.string().uuid() });
 const ZCourseIds = z.array(z.string().uuid()).max(200);
 const ZCreateTutor = z.object({
   firstName: ZName,
@@ -137,7 +153,13 @@ export const managementRouter = new Hono()
     try {
       const actor = c.get('actor') as Actor;
       const orgId = actor.authenticated ? actor.orgId : '';
-      const [courses, tutors] = await Promise.all([listPublishedCoursesForOrg(orgId), listOrgTutors(orgId)]);
+      const [published, tutors] = await Promise.all([listPublishedCoursesForOrg(orgId), listOrgTutors(orgId)]);
+      // Each course carries its ACTIVE team tutor ids, so the form offers only that course's tutors (owner rule).
+      const teams = await listCourseTeamTutors(published.map((course) => course.courseId));
+      const courses = published.map((course) => ({
+        ...course,
+        teamTutorIds: (teams.get(course.courseId) ?? []).filter((t) => t.status !== 'DEACTIVATED').map((t) => t.tutorId)
+      }));
       return c.json({ success: true, data: { courses, tutors } }, 200);
     } catch (error) {
       return handleError(c, error, 'Failed to load options');
@@ -183,6 +205,50 @@ export const managementRouter = new Hono()
         return c.json({ success: true, data }, 200);
       } catch (error) {
         return handleError(c, error, 'Failed to update tutor courses');
+      }
+    }
+  )
+  // Manage courses for ONE learner (admin; :memberId = the learner's organizationmember id). GET = current courses
+  // + tutor of each + addable courses + a `version`; PUT = the full desired list (declarative, idempotent, 409 on a
+  // stale version). Cross-org / non-learner member = 404.
+  .get('/learners/:memberId/courses', requireAdmin, zValidator('param', ZLearnerCoursesParam), async (c) => {
+    try {
+      const { memberId } = c.req.valid('param');
+      const data = await getLearnerCourses(c.get('actor') as Actor, memberId);
+      return c.json({ success: true, data }, 200);
+    } catch (error) {
+      return handleError(c, error, 'Failed to load learner courses');
+    }
+  })
+  .put(
+    '/learners/:memberId/courses',
+    requireAdmin,
+    zValidator('param', ZLearnerCoursesParam),
+    zValidator('json', ZSetLearnerCourses),
+    async (c) => {
+      try {
+        const { memberId } = c.req.valid('param');
+        const data = await setLearnerCourses(c.get('actor') as Actor, memberId, c.req.valid('json'));
+        return c.json({ success: true, data }, 200);
+      } catch (error) {
+        return handleError(c, error, 'Failed to update learner courses');
+      }
+    }
+  )
+  // Add an existing active tutor to a course's team (idempotent) — the "Add a tutor to this course" action.
+  .post(
+    '/courses/:courseId/team',
+    requireAdmin,
+    zValidator('param', ZCourseIdParam),
+    zValidator('json', ZCourseTeamAdd),
+    async (c) => {
+      try {
+        const { courseId } = c.req.valid('param');
+        const { tutorId } = c.req.valid('json');
+        const data = await addTutorToCourseTeam(c.get('actor') as Actor, courseId, tutorId);
+        return c.json({ success: true, data }, 200);
+      } catch (error) {
+        return handleError(c, error, 'Failed to add the tutor to the course');
       }
     }
   )

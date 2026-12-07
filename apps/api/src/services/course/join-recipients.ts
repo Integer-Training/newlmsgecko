@@ -9,7 +9,7 @@ import { getCourseAdminTeachers } from '@cio/db/queries/course/people';
 export async function getStudentJoinedRecipientEmails(courseId: string, studentProfileId?: string | null) {
   const [admins, tutors] = await Promise.all([
     getCourseAdminTeachers(courseId),
-    studentProfileId ? listTutorsForLearner(studentProfileId) : Promise.resolve([])
+    studentProfileId ? listTutorsForLearner(studentProfileId, courseId) : Promise.resolve([])
   ]);
 
   return [...new Set([...admins, ...tutors].map((person) => person.email).filter((email): email is string => !!email))];

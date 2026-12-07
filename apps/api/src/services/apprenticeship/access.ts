@@ -12,8 +12,9 @@ import {
 // Gecko Apprenticeships — THE access rule, in one place, so the admin (Phase A), tutor (B) and learner (C) screens only
 // open routes and never re-implement scoping:
 //   ADMIN  → everything in their org.
-//   TUTOR  → enrolments of learners ALLOCATED to them (tutor_allocation = the NAMED tutor, same rule as the diploma
-//            flow) OR of a programme they are assigned to (appr_programme_tutor, like a course's tutors) OR of the
+//   TUTOR  → enrolments of learners ALLOCATED to them through an UNSCOPED (whole-learner) link (tutor_allocation =
+//            the NAMED tutor, same rule as the diploma flow; a tutor scoped to one regular course by Manage courses
+//            does NOT reach the apprenticeship, decision 8a) OR of a programme they are assigned to (appr_programme_tutor, like a course's tutors) OR of the
 //            programme of the enrolment LINKED to it (a Diploma + Standard pair is one apprenticeship).
 //   LEARNER→ only their own enrolment (read; their own evidence is handled by the evidence service).
 // Anything not visible is reported as 404, so ids of other orgs/learners cannot be probed.
@@ -48,7 +49,8 @@ export async function canAccessLearner(
   if (!actor.authenticated || actor.orgId !== organizationId) return false;
   if (actor.role === 'ADMIN') return true;
   if (actor.role === 'TUTOR') {
-    if (await isAllocatedTutor(actor, learnerId)) return true;
+    // Decision 8a: whole-learner (unscoped) link only; a tutor scoped to one regular course gets no apprenticeship.
+    if (await isAllocatedTutor(actor, learnerId, undefined, { unscopedOnly: true })) return true;
     if (await isProgrammeTutor(programmeId, actor.userId)) return true;
 
     // Third branch: assigned to the linked counterpart's programme (always false for an unlinked enrolment).

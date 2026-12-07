@@ -14,7 +14,9 @@ vi.mock('@cio/db/queries/comms', () => ({
   getProfileNamesByIds: vi.fn(async () => [])
 }));
 vi.mock('@cio/db/queries/allocation', () => ({
-  listAllocatedLearnerIdsByTutors: vi.fn(async () => new Map())
+  listAllocatedLearnerIdsByTutors: vi.fn(async () => new Map()),
+  // Unscoped world: every allocated learner is covered on every course ('all'); the any-link set is the real gate here.
+  getTutorScopesForLearners: vi.fn(async () => ({ get: () => 'all' }) as unknown as Map<string, 'all'>)
 }));
 vi.mock('@cio/db/queries/apprenticeship', () => ({
   isProgrammeTutor: vi.fn(async () => false),

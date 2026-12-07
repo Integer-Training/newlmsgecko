@@ -10,9 +10,15 @@ vi.mock('@cio/db/queries/allocation', () => ({
   isCourseTutorForLearner: vi.fn(async () => false),
   isCourseTutor: vi.fn(async () => false),
   listTutorsForLearner: vi.fn(async () => []),
-  listLearnersForTutor: vi.fn(async () => [])
+  listLearnersForTutor: vi.fn(async () => []),
+  // Per-course scope (manage-courses): no links / scopes by default = parity with the unscoped world.
+  listTutorLinksForLearners: vi.fn(async () => []),
+  getTutorScopesForLearners: vi.fn(async () => new Map())
 }));
-vi.mock('@cio/db/queries/caseload', () => ({ getProfileStatusForIds: vi.fn(async () => new Map()) }));
+vi.mock('@cio/db/queries/caseload', () => ({
+  getProfileStatusForIds: vi.fn(async () => new Map()),
+  getEnrolmentsForLearners: vi.fn(async () => [])
+}));
 vi.mock('@cio/db/queries/auth', () => ({
   getProfileById: vi.fn(async () => ({ fullname: 'Counterpart', email: 'c@t.test' }))
 }));
@@ -231,7 +237,7 @@ describe('sendMessage — participant of an active, allocated pair; text only; e
 describe('getMyTutor — the learner entry point / empty state', () => {
   it('returns the allocated tutor', async () => {
     mTutors.mockResolvedValue([{ tutorId: 't1', email: 't1@x.test' }] as never);
-    expect(await getMyTutor(learnerA)).toEqual({ tutorId: 't1', name: 'Counterpart', email: 't1@x.test' });
+    expect(await getMyTutor(learnerA)).toEqual({ tutorId: 't1', name: 'Counterpart', email: 't1@x.test', courses: [] });
   });
   it('no allocated tutor → null (empty state)', async () => {
     mTutors.mockResolvedValue([] as never);
@@ -249,8 +255,8 @@ describe('getMyTutors — a learner with several allocated tutors', () => {
     const byName = (async (ids: string[]) => ids.map((id) => ({ id, name: names[id] }))) as never;
     vi.mocked(getProfileNamesByIds).mockImplementationOnce(byName).mockImplementationOnce(byName);
     expect(await getMyTutors(learnerA)).toEqual([
-      { tutorId: 't2', name: 'Amy', email: 't2@x.test' },
-      { tutorId: 't1', name: 'Zed', email: null }
+      { tutorId: 't2', name: 'Amy', email: 't2@x.test', courses: [] },
+      { tutorId: 't1', name: 'Zed', email: null, courses: [] }
     ]);
     expect((await getMyTutor(learnerA))?.tutorId).toBe('t2');
   });
@@ -403,9 +409,9 @@ describe('getMyLearners — the tutor "New message" picker', () => {
     ] as never);
     vi.mocked(getProfileStatusForIds).mockResolvedValue(new Map([['l4', 'DEACTIVATED']]));
     expect(await getMyLearners(tutorT1)).toEqual([
-      { learnerId: 'l2', name: 'amy', email: 'a@x.test' },
-      { learnerId: 'l1', name: 'Bob', email: null },
-      { learnerId: 'l3', name: 'zoe', email: 'z@x.test' }
+      { learnerId: 'l2', name: 'amy', email: 'a@x.test', courses: [] },
+      { learnerId: 'l1', name: 'Bob', email: null, courses: [] },
+      { learnerId: 'l3', name: 'zoe', email: 'z@x.test', courses: [] }
     ]);
     expect(listLearnersForTutor).toHaveBeenCalledWith('t1');
   });

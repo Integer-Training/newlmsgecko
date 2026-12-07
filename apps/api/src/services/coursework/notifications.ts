@@ -37,7 +37,7 @@ interface UnitContext {
  * caseload (getAppBaseUrl), per the mailer link convention.
  */
 export async function notifyCourseworkSubmitted(ctx: UnitContext): Promise<void> {
-  const tutors = (await listTutorsForLearner(ctx.learnerId)).filter((t) => t.email);
+  const tutors = (await listTutorsForLearner(ctx.learnerId, ctx.courseId)).filter((t) => t.email);
   if (tutors.length === 0) {
     // No allocated tutor → no recipient at all (the awaiting-marking queue is the backstop). Nothing to notify.
     console.debug(

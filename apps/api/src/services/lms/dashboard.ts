@@ -2,7 +2,8 @@ import type { Actor } from '@cio/db/actor';
 import { AppError, ErrorCodes } from '@api/utils/errors';
 import { getEnrolmentsForLearners, getMonthlyStudyForLearner } from '@cio/db/queries/caseload';
 import { computeLearnerCourseProgress, type CourseProgress } from '@cio/db/queries/progress';
-import { listTutorsForLearner } from '@cio/db/queries/allocation';
+import { listTutorLinksForLearners, listTutorsForLearner } from '@cio/db/queries/allocation';
+import { coursesCoveredByLink, type CourseLabel } from '@api/services/comms/tutor-courses';
 import { getLearnerMessageSummary, getProfileNamesByIds, type RecentThreadRow } from '@cio/db/queries/comms';
 import { getUserLoginStreak } from '@cio/db/queries/dash';
 import { getLearnerAssignments, type LearnerAssignment } from '@api/services/lms/assignments';
@@ -80,7 +81,8 @@ export interface LearnerDashboard {
   progressSummary: ProgressSummary;
   tutor: { name: string; email: string | null } | null;
   /** Every currently allocated tutor (oldest allocation first); `tutor` is the first of these. */
-  tutors: { id: string; name: string; email: string | null }[];
+  /** `courses` = the course(s) each tutor handles for this learner (all enrolled courses when the link is unscoped). */
+  tutors: { id: string; name: string; email: string | null; courses: CourseLabel[] }[];
   courseProgression: CourseProgressionRow[];
   draftFeedbacks: DraftFeedbackRow[];
   upcomingDueDates: UpcomingDueRow[];
@@ -107,11 +109,12 @@ export async function getLearnerDashboard(actor: Actor): Promise<LearnerDashboar
   const year = new Date().getUTCFullYear();
 
   // Fan out the independent reads. Each optional piece is wrapped so a single failure degrades gracefully.
-  const [enrolments, assignments, messageSummary, tutors, monthly, streak] = await Promise.all([
+  const [enrolments, assignments, messageSummary, tutors, tutorLinks, monthly, streak] = await Promise.all([
     safe(getEnrolmentsForLearners([learnerId]), []),
     safe(getLearnerAssignments(actor), { courses: [], items: [] as LearnerAssignment[] }),
     safe(getLearnerMessageSummary(learnerId, { limit: 5 }), { unreadCount: 0, recent: [] }),
     safe(listTutorsForLearner(learnerId), []),
+    safe(listTutorLinksForLearners([learnerId]), []),
     safe(getMonthlyStudyForLearner(learnerId, year), []),
     safe(getUserLoginStreak(learnerId), { daysActive: 0 })
   ]);
@@ -201,11 +204,18 @@ export async function getLearnerDashboard(actor: Actor): Promise<LearnerDashboar
   const tutorNames = new Map(
     (await safe(getProfileNamesByIds(tutors.map((t) => t.tutorId)), [])).map((p) => [p.id, p.name])
   );
-  const tutorList = tutors.map((t) => ({
-    id: t.tutorId,
-    name: tutorNames.get(t.tutorId) ?? 'Your tutor',
-    email: t.email ?? null
-  }));
+  // Which of the learner's course(s) each tutor handles (an unscoped link covers every enrolled course).
+  const enrolledLabels = enrolments.map((e) => ({ courseId: e.courseId, title: e.title }));
+  const linkByTutor = new Map(tutorLinks.map((l) => [l.tutorId, l] as const));
+  const tutorList = tutors.map((t) => {
+    const link = linkByTutor.get(t.tutorId);
+    return {
+      id: t.tutorId,
+      name: tutorNames.get(t.tutorId) ?? 'Your tutor',
+      email: t.email ?? null,
+      courses: link ? coursesCoveredByLink(link.scoped ? link.courseIds : 'all', enrolledLabels) : []
+    };
+  });
   const tutor = tutorList[0] ? { name: tutorList[0].name, email: tutorList[0].email } : null;
 
   // Study hours: monthly series (12 months, zero-filled) + the YEAR total (sum of the same buckets, so the

@@ -281,3 +281,23 @@ Spot-checks against code (done during the sweep): stock newsfeed staff-POST + em
 no realtime (`CODEMAP.md:230`); Phase-3 sends bypass preferences today (`notifications.ts:48-56,80-88` pass no
 `preference`); existing per-user pref UI on both surfaces (`settings/pages/notifications.svelte`,
 `email-toggles.ts`). Owner confirms **D1–D4** before Step 2.
+
+## 12. Per-course tutors — labels only; messaging stays any-link (2026-12-01)
+
+With manage-courses (`ACCESS.md` §8.1) a learner can have a different tutor on each course. Comms **does not**
+become per-course:
+
+- **One conversation per tutor↔learner pair** (D4 unchanged). A tutor may message a learner they handle on *any*
+  course; a learner may message any of their tutors. `message.received` notifications use the ANY-link rule.
+- **`courses[]` labels (display only).** Each tutor entry on the learner side (`getMyTutors`, the learner dashboard
+  `tutors[]`) and each learner entry in the tutor's **New message** picker (`getMyLearners`) carries
+  `courses: [{courseId, title}]` — the learner's **enrolled** courses that tutor's link covers (unscoped = all enrolled
+  courses; sorted by title). The tutor roster and picker show them as chips so a learner with two tutors sees which
+  tutor handles which course. Never used for an access decision (`services/comms/tutor-courses.ts`).
+- **Learner dashboard** shows **both** tutors, each with its course(s) and the Message + Email buttons.
+- **Notification names are per course** (the one place scope reaches the bell): `submission.created` shows the
+  learner's name and deep link only when that course is in the tutor's scope, otherwise the generic text; recipients of a
+  submission/quiz/"learner joined" notification are `listTutorsForLearner(learner, course)`.
+- **Removing a course:** a tutor who loses their last course for the learner loses the link; the thread is archived by
+  `archiveThreadForPair` exactly as in a tutor switch (read-only history, never deleted; a returning pair reactivates it).
+  A tutor who merely loses *one* of several courses keeps the link and the thread.

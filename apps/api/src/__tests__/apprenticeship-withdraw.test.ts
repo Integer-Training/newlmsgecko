@@ -75,7 +75,10 @@ vi.mock('@api/services/apprenticeship/progress', () => ({
 vi.mock('@api/services/apprenticeship/onboarding', () => ({ ensureOnboardingTypes: vi.fn(async () => undefined) }));
 vi.mock('@api/services/apprenticeship/notifications', () => ({ notifyGatewayReadyOrRelease: vi.fn() }));
 vi.mock('@api/services/organization/users', () => ({ createOrgUser: vi.fn() }));
-vi.mock('@api/services/organization/allocation', () => ({ createTutorAllocation: vi.fn(async () => undefined) }));
+vi.mock('@api/services/organization/allocation', () => ({
+  createTutorAllocation: vi.fn(async () => undefined),
+  ensureNamedTutorLinkUnscoped: vi.fn(async () => ({ widened: false }))
+}));
 vi.mock('@api/middlewares/guards/ownership', () => ({ isAllocatedTutor: vi.fn(async () => false) }));
 
 import * as q from '@cio/db/queries/apprenticeship';

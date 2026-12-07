@@ -7,7 +7,14 @@ import {
   resolveMarkingSlaHours,
   type CaseloadState
 } from '@cio/utils/constants';
-import { listAllocatedLearnersForOrg, listLearnersForTutor, type AllocatedLearner } from '@cio/db/queries/allocation';
+import {
+  getTutorCourseScope,
+  getTutorScopesForLearners,
+  listAllocatedLearnersForOrg,
+  listLearnersForTutor,
+  type AllocatedLearner,
+  type AllocationScope
+} from '@cio/db/queries/allocation';
 import {
   getAssessmentItemsByLesson,
   getSubmissionsWithContextForLearners,
@@ -17,6 +24,7 @@ import {
 } from '@cio/db/queries/coursework';
 import {
   getCoursesForLearners,
+  getEnrolmentsForLearners,
   getLessonIdsForCourses,
   getProfileStatusForIds,
   type RosterCourse
@@ -25,11 +33,32 @@ import { getLastSeenForUserIds } from '@cio/db/queries/analytics';
 import { getProfileById } from '@cio/db/queries/auth';
 import { getProfileNamesByIds } from '@cio/db/queries/comms';
 import { isAllocatedTutor } from '@api/middlewares/guards';
+import { hasScopedLinks, scopeCoversCourse, scopeReachesAnyCourse, type TutorScopeMap } from './tutor-scope';
+
+export { hasScopedLinks, scopeCoversCourse, scopeReachesAnyCourse, type TutorScopeMap };
 
 // Tutor caseload (PearlLMS Phase 3 Step 4) — read-only review of allocated learners' coursework. The
 // roster is sourced ONLY from tutor_allocation (via the allocation queries), so a non-allocated learner
 // can never appear; the learner-detail path re-checks isAllocatedTutor so a tutor cannot reach another
 // tutor's learner by tampering with the id. Result entry arrives in Step 5.
+
+// ── Per-course tutor scope ───────────────────────────────────────────────────────────────────────────────────────
+// The pure helpers live in ./tutor-scope; only the DB-backed programme read stays here.
+
+/** Programmes for a scoped roster: only the (learner, course) pairs the scope covers, counted per course. */
+async function getScopedProgrammes(learnerIds: string[], scopes: TutorScopeMap): Promise<RosterCourse[]> {
+  const enrolments = await getEnrolmentsForLearners(learnerIds);
+  const byCourse = new Map<string, { title: string; learners: Set<string> }>();
+  for (const e of enrolments) {
+    if (!scopeCoversCourse(scopes.get(e.learnerId), e.courseId)) continue;
+    const cur = byCourse.get(e.courseId) ?? { title: e.title, learners: new Set<string>() };
+    cur.learners.add(e.learnerId);
+    byCourse.set(e.courseId, cur);
+  }
+  return [...byCourse.entries()]
+    .map(([courseId, v]) => ({ courseId, title: v.title, learners: v.learners.size }))
+    .sort((a, b) => b.learners - a.learners);
+}
 
 export interface CaseloadUnit {
   lessonId: string;
@@ -96,12 +125,30 @@ export async function getTutorCaseload(
     throw new AppError('You do not have a caseload', ErrorCodes.FORBIDDEN, 403);
   }
 
-  const roster: AllocatedLearner[] =
+  let roster: AllocatedLearner[] =
     actor.role === 'ADMIN' ? await listAllocatedLearnersForOrg(actor.orgId) : await listLearnersForTutor(actor.userId);
+
+  // Per-course scope (TUTOR only): one batched read. Only when a link is actually scoped do we narrow the roster
+  // (learners with no in-scope course drop out) and the submission rows (in-scope courses only).
+  let scopes: TutorScopeMap | null = null;
+  if (actor.role === 'TUTOR') {
+    const all = await getTutorScopesForLearners(
+      actor.userId,
+      roster.map((l) => l.learnerId)
+    );
+    if (hasScopedLinks(all)) {
+      scopes = all;
+      roster = roster.filter((l) => scopeReachesAnyCourse(all.get(l.learnerId)));
+    }
+  }
 
   const learnerIds = roster.map((l) => l.learnerId);
   // Lean rows (no files / comment / feedback): the caseload list only needs per-unit state.
-  const subs = await getSubmissionStatusRowsForLearners(learnerIds);
+  let subs = await getSubmissionStatusRowsForLearners(learnerIds);
+  if (scopes) {
+    const inScope = scopes;
+    subs = subs.filter((s) => scopeCoversCourse(inScope.get(s.learnerId), s.courseId));
+  }
   const nameOf = new Map(roster.map((l) => [l.learnerId, l.name] as const));
 
   const { latest, counts } = latestByUnit(subs);
@@ -232,6 +279,21 @@ export async function getTutorPipeline(actor: Actor): Promise<TutorPipeline> {
 
   const roster: AllocatedLearner[] =
     actor.role === 'ADMIN' ? await listAllocatedLearnersForOrg(actor.orgId) : await listLearnersForTutor(actor.userId);
+  if (actor.role === 'TUTOR') {
+    // Per-course scope: when any of the tutor's links is scoped, run the SAME pipeline over only the in-scope
+    // (learner, course) rows. With no scoped link this falls through to the exact previous call.
+    const scopes = await getTutorScopesForLearners(
+      actor.userId,
+      roster.map((l) => l.learnerId)
+    );
+    if (hasScopedLinks(scopes)) {
+      const scopedRoster = roster.filter((l) => scopeReachesAnyCourse(scopes.get(l.learnerId)));
+      const rows = (await getSubmissionStatusRowsForLearners(scopedRoster.map((l) => l.learnerId))).filter((s) =>
+        scopeCoversCourse(scopes.get(s.learnerId), s.courseId)
+      );
+      return computePipelineForRoster(scopedRoster, { rows, scopes });
+    }
+  }
   return computePipelineForRoster(roster);
 }
 
@@ -251,6 +313,9 @@ export interface PipelineOptions {
   /** Pre-loaded last-seen map / profile-status map (a missing learner reads as never-logged-in / ACTIVE). */
   lastSeen?: Map<string, string | null>;
   statusMap?: Map<string, string>;
+  /** Per-course tutor scope for this roster (TUTOR only): programmes (courses + learner counts) are restricted to the
+   *  covered (learner, course) pairs. `rows` must already be scope-filtered by the caller. Omitted = unchanged. */
+  scopes?: TutorScopeMap;
 }
 
 /**
@@ -399,7 +464,11 @@ export async function computePipelineForRoster(
   const [lastSeen, statusMap, programmes] = await Promise.all([
     options.lastSeen ?? getLastSeenForUserIds(learnerIds),
     options.statusMap ?? getProfileStatusForIds(learnerIds),
-    countsOnly ? Promise.resolve([] as RosterCourse[]) : getCoursesForLearners(learnerIds)
+    countsOnly
+      ? Promise.resolve([] as RosterCourse[])
+      : options.scopes
+        ? getScopedProgrammes(learnerIds, options.scopes)
+        : getCoursesForLearners(learnerIds)
   ]);
 
   const THIRTY_DAYS_MS = 30 * 86_400_000;
@@ -471,7 +540,8 @@ export interface LearnerDetailCourse {
 
 /**
  * One allocated learner's full submission history (all versions per unit, newest first). A TUTOR must be
- * allocated to this learner (else 403 — this is the URL-tamper defence); an ADMIN may view any. Files
+ * allocated to this learner (else 403 — this is the URL-tamper defence) and sees ONLY the courses their link
+ * covers (a scoped link with no course = 403); an ADMIN may view any. Files
  * are returned as keys only and downloaded through the guarded coursework endpoint.
  */
 export async function getCaseloadLearnerDetail(
@@ -489,13 +559,26 @@ export async function getCaseloadLearnerDetail(
   if (!isAdmin && !isAllocated) {
     throw new AppError('This learner is not in your caseload', ErrorCodes.FORBIDDEN, 403);
   }
+  // Per-course scope: 'all' (unscoped link / admin) or the set of this tutor's courses for this learner. An empty
+  // set reaches nothing -> 403 (same refusal as not being allocated).
+  let scope: AllocationScope | null = 'all';
+  if (!isAdmin) {
+    scope = await getTutorCourseScope(actor.userId, learnerId);
+    if (!scopeReachesAnyCourse(scope ?? undefined)) {
+      throw new AppError('This learner is not in your caseload', ErrorCodes.FORBIDDEN, 403);
+    }
+  }
 
   const profile = await getProfileById(learnerId);
   if (!profile) {
     throw new AppError('Learner not found', ErrorCodes.NOT_FOUND, 404);
   }
 
-  const subs = await getSubmissionsWithContextForLearners([learnerId]);
+  let subs = await getSubmissionsWithContextForLearners([learnerId]);
+  if (scope !== 'all' && scope !== null) {
+    const allowed = scope;
+    subs = subs.filter((s) => allowed.has(s.courseId));
+  }
   const itemsByLesson = await getAssessmentItemsByLesson([...new Set(subs.map((s) => s.lessonId))]);
   const assessmentNameOf = (lessonId: string, key: string | null): string =>
     key ? (itemsByLesson.get(lessonId)?.find((i) => i.key === key)?.name ?? 'Assessment') : 'Coursework';

@@ -88,6 +88,16 @@ docker compose -f docker-compose.deploy.yaml logs -f api  # watch startup
   with a clear `canceling statement due to lock timeout` instead of queueing every reader behind it. The failed
   migration is rolled back; fix the cause (or wait for the blocker) and restart. Override for one run with
   `MIGRATION_LOCK_TIMEOUT` / `MIGRATION_STATEMENT_TIMEOUT` (e.g. `10min`) — never `ALTER ROLE ... SET`.
+- **0044 (manage-courses)** is **additive and idempotent**: `tutor_allocation.scoped boolean NOT NULL DEFAULT false`
+  (every existing row stays unscoped = "all the learner's courses"), the new table `tutor_allocation_course` (+ index),
+  and the role row `(5,'WITHDRAWN') ON CONFLICT DO NOTHING`. No backfill, no data change, nothing dropped; every
+  statement is guarded by `IF NOT EXISTS` / `ON CONFLICT`, so re-running is a no-op. The migrate service applies it
+  **before** the new image starts, and the previous image keeps working against the new schema (see the rollback note in
+  `RUNBOOK.md`: scoped links are only understood by the new code, and the apprenticeship screens read whole-learner
+  links only). The new table is covered by the RLS lockdown event trigger (`packages/db/sql/rls-lockdown.sql`) — verify
+  `select relrowsecurity from pg_class where relname = 'tutor_allocation_course'` after the first deploy. Read-only checks
+  before/after: count of `tutor_allocation` rows with `scoped = true` (expect 0 until an admin uses Manage courses) and of
+  `groupmember` rows with `role_id = 5` (expect 0).
 - While a table is small (Phase B indexes) a plain `CREATE INDEX IF NOT EXISTS` inside a drizzle
   migration is fine. `CREATE INDEX CONCURRENTLY` **errors inside a drizzle migration** (it runs in a
   transaction) — never put it there.

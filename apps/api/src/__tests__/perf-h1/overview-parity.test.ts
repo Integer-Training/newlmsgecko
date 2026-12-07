@@ -98,6 +98,7 @@ vi.mock('@cio/db/queries/dash', () => ({
   getCourseCounts: vi.fn(async () => ({ published: 2, draft: 1 }))
 }));
 vi.mock('@cio/db/queries/allocation', () => ({
+  listTutorLinksForLearners: vi.fn(async () => []),
   listLearnersForTutor: vi.fn(async (tutorId: string) => {
     H.hit('listLearnersForTutor');
     return (H.state.alloc.get(tutorId) ?? []).map((learnerId) => ({ learnerId, name: null, email: null }));

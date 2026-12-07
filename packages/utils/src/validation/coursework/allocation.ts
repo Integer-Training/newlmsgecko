@@ -45,7 +45,9 @@ export const ZAllocationSwitch = z.object({
   learnerId: z.uuid(),
   fromTutorId: z.uuid(),
   toTutorId: z.uuid(),
-  reason: ZSwitchReason
+  reason: ZSwitchReason,
+  /** Optional: switch only this course's tutor (the learner must be enrolled in it). Omitted = whole link. */
+  courseId: z.uuid().optional()
 });
 export type AllocationSwitchInput = z.infer<typeof ZAllocationSwitch>;
 
@@ -65,3 +67,46 @@ export type AllocationMoveInput = z.infer<typeof ZAllocationMove>;
 
 /** Path param for the tutor's learners list. */
 export const ZTutorIdParam = z.object({ tutorId: z.uuid() });
+
+// ── Manage a learner's courses (admin) ─────────────────────────────────────────────────────────────
+
+/** Path param for the manage-courses routes — the learner's organizationmember id (same as the other /learners/:memberId routes). */
+export const ZLearnerCoursesParam = z.object({ memberId: z.coerce.number().int().positive() });
+export type LearnerCoursesParam = z.infer<typeof ZLearnerCoursesParam>;
+
+/** One desired enrolment: a course and the tutor who handles the learner on it. */
+export const ZLearnerEnrolment = z.object({ courseId: z.uuid(), tutorId: z.uuid() });
+export type LearnerEnrolmentInput = z.infer<typeof ZLearnerEnrolment>;
+
+/**
+ * Declarative `PUT /learners/:memberId/courses` body: the FULL desired set of the learner's courses (each with
+ * its tutor), plus the `version` read from the GET (optimistic concurrency — mismatch = 409 refresh). Courses
+ * absent from the list are withdrawn (work kept). Max 50, one entry per course.
+ */
+export const ZSetLearnerCourses = z.object({
+  version: z.string().min(1).max(200),
+  courses: z
+    .array(ZLearnerEnrolment)
+    .max(50)
+    .refine((list) => new Set(list.map((c) => c.courseId)).size === list.length, {
+      message: 'Each course may appear only once'
+    })
+});
+export type SetLearnerCoursesInput = z.infer<typeof ZSetLearnerCourses>;
+
+/** Body for adding an existing tutor to a course's team (`POST /courses/:courseId/team`). */
+export const ZCourseTeamAdd = z.object({ tutorId: z.uuid() });
+export type CourseTeamAddInput = z.infer<typeof ZCourseTeamAdd>;
+
+/**
+ * Create-learner enrolments: 1–20 courses, each with its tutor, unique per course. The legacy single
+ * `courseId` + `tutorId` body stays valid alongside it (the route normalises both to this list).
+ */
+export const ZLearnerEnrolments = z
+  .array(ZLearnerEnrolment)
+  .min(1)
+  .max(20)
+  .refine((list) => new Set(list.map((c) => c.courseId)).size === list.length, {
+    message: 'Each course may appear only once'
+  });
+export type LearnerEnrolmentsInput = z.infer<typeof ZLearnerEnrolments>;

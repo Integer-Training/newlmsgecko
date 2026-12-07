@@ -1,6 +1,8 @@
 import * as schema from '@db/schema';
 
-import { and, asc, db, eq, ilike, inArray, isNull, or, sql, type DbOrTxClient, type SQL } from '@db/drizzle';
+import { ROLE } from '@cio/utils/constants';
+
+import { and, asc, db, eq, ilike, inArray, isNull, ne, or, sql, type DbOrTxClient, type SQL } from '@db/drizzle';
 import { noTutorSql, tutorReachSql, tutorsDisplaySql } from './tutors';
 import { onboardingCountsSql, onboardingIncompleteSql } from './onboarding';
 import { profileDisplayName } from './names';
@@ -198,7 +200,7 @@ function enrolmentListConditions(scope: EnrolmentListScope): (SQL | undefined)[]
   else if (state === 'withdrawn') conditions.push(apprenticeshipClosedSql('"appr_enrolment"."id"'));
   if (scope.tutorId) {
     conditions.push(
-      sql`exists (select 1 from tutor_allocation ta where ta.learner_id = ${sql.raw('"appr_enrolment"."learner_id"')} and ta.tutor_id = ${scope.tutorId})`
+      sql`exists (select 1 from tutor_allocation ta where ta.learner_id = ${sql.raw('"appr_enrolment"."learner_id"')} and ta.tutor_id = ${scope.tutorId} and ta.scoped = false)`
     );
   }
   if (scope.restrictToTutorId) {
@@ -665,13 +667,22 @@ export async function getOrgLearnerByEmail(organizationId: string, email: string
   return row ?? null;
 }
 
-/** Courses of the org the profile is a member of (the regular, non-apprenticeship learning). */
+/**
+ * Courses of the org the profile is a member of (the regular, non-apprenticeship learning). A WITHDRAWN (role 5)
+ * membership is not an enrolment, so it never counts (Manage courses keeps the row so work/progress survive).
+ */
 export async function countRegularCourses(organizationId: string, learnerId: string, client: DbOrTxClient = db) {
   const [row] = await client
     .select({ n: sql<number>`count(distinct ${schema.course.id})::int` })
     .from(schema.groupmember)
     .innerJoin(schema.group, eq(schema.group.id, schema.groupmember.groupId))
     .innerJoin(schema.course, eq(schema.course.groupId, schema.group.id))
-    .where(and(eq(schema.group.organizationId, organizationId), eq(schema.groupmember.profileId, learnerId)));
+    .where(
+      and(
+        eq(schema.group.organizationId, organizationId),
+        eq(schema.groupmember.profileId, learnerId),
+        ne(schema.groupmember.roleId, ROLE.WITHDRAWN)
+      )
+    );
   return row?.n ?? 0;
 }

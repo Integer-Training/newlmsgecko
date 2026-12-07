@@ -11,7 +11,7 @@ import type {
   TNewCourseCompletionNotificationEvent,
   TNewCourseCompletionRecord
 } from '@db/types';
-import { and, asc, desc, eq, inArray, isNotNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, isNotNull, lte, ne, or, sql } from 'drizzle-orm';
 
 import { db, type DbOrTxClient } from '@db/drizzle';
 
@@ -609,6 +609,8 @@ export async function listLatestComplianceRecordsForReminderScan(): Promise<Cour
       .where(
         and(
           eq(schema.course.type, 'COMPLIANCE'),
+          // No reminders for a withdrawn learner (role 5): the record is kept but they are no longer enrolled.
+          ne(schema.groupmember.roleId, ROLE.WITHDRAWN),
           or(
             eq(schema.courseCompletionRecord.status, 'not_started'),
             eq(schema.courseCompletionRecord.status, 'in_progress'),

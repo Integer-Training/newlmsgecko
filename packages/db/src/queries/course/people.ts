@@ -336,6 +336,23 @@ export async function addCourseMember(
       throw new Error('Course group not found');
     }
 
+    // Re-enrolling a learner whose enrolment was withdrawn (role 5): their row is kept (UNIQUE group+profile), so
+    // flip it back to STUDENT instead of inserting a duplicate — all their work and progress return with it.
+    if (memberData.profileId && memberData.roleId === ROLE.STUDENT) {
+      const [reenrolled] = await db
+        .update(schema.groupmember)
+        .set({ roleId: ROLE.STUDENT })
+        .where(
+          and(
+            eq(schema.groupmember.groupId, groupId),
+            eq(schema.groupmember.profileId, memberData.profileId),
+            eq(schema.groupmember.roleId, ROLE.WITHDRAWN)
+          )
+        )
+        .returning();
+      if (reenrolled) return reenrolled;
+    }
+
     const [newMember] = await db
       .insert(schema.groupmember)
       .values({

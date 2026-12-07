@@ -1066,7 +1066,7 @@ async function sendExerciseSubmissionUpdateEmail(courseId: string, exerciseId: s
   // course-team tutor without an allocation is not told about a learner's work (same as notifyCourseworkSubmitted).
   const [admins, allocatedTutors] = await Promise.all([
     getCourseAdminTeachers(courseId),
-    listTutorsForLearner(student.id)
+    listTutorsForLearner(student.id, courseId)
   ]);
 
   const toEmails = (people: Array<{ email: string | null }>) => [

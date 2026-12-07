@@ -43,6 +43,7 @@ vi.mock('@cio/db/queries/organization', () => ({
   createOrganizationMember: vi.fn(async () => ({})),
   getOrganizationMemberIdByOrgAndProfile: vi.fn(async () => null)
 }));
+vi.mock('@cio/db/queries/allocation', () => ({ getLearnerCourseMembershipTx: vi.fn(async () => null) }));
 vi.mock('@cio/db/queries/group', () => ({
   addGroupMember: vi.fn(async () => ({})),
   getGroupMemberIdByGroupAndProfile: vi.fn(async () => null)

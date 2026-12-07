@@ -222,3 +222,37 @@ phase.
   (§10). ✅
 - Current signup behaviour documented from a **live** attempt (§1), not assumption. ✅
 - Owner confirms D1–D5 before Step 2 begins. ✅ (confirmed 2026-08-18, "all recommended")
+
+## 12. Admin-created learners — multiple courses, tutor per course; Manage courses (2026-12-01)
+
+Applies to learners an **Admin creates** (Learners → Create learner) and to the Admin's later **Manage courses**
+action. The self-service/registration doors (§2) are unchanged.
+
+**Create learner (multi-course).** The form takes 1–20 rows of *course + tutor* (`enrolments:[{courseId,tutorId}]`,
+unique per course). The single `courseId` + `tutorId` body keeps working. Order matters: the **first** row's tutor is
+the learner's primary (oldest) tutor. Rules (shared with Manage courses, one service — `learner-courses.ts`):
+
+- every course must be **published** and in this org; every tutor an **ACTIVE tutor of this org** and — for the new list
+  form — **on that course's team** (the tutor picker only offers a course's team; "Add a tutor to this course" adds one);
+- everything is validated **before** the account is created, so a bad id never leaves an orphan learner;
+- per course, enrol (a `groupmember` row, role 3) and allocate (the tutor link) run in one transaction, and compliance
+  records are written; no emails are sent for admin-created learners (unchanged);
+- the same tutor on every course → ONE unscoped link (no scope rows); different tutors → each link is scoped to the
+  course(s) that tutor handles (`ACCESS.md` §8.1).
+
+**Manage courses (existing learner).** Learners page → row action **Manage courses** (390 px friendly, keyboard
+operable). It lists the learner's courses with the tutor of each, lets the Admin add a published course (the current
+tutor is pre-selected, with the option to pick another from that course's team), change a course's tutor, or remove a
+course. Saving sends the **full desired list** plus the `version` read earlier; it is declarative and idempotent.
+
+- **Remove = withdraw, never delete.** The learner's work, marks, progress and certificate are kept; the course shows
+  as *withdrawn*; the learner loses access and cannot rejoin through an invite/join link (403 — only an Admin can
+  re-enrol). **Adding the course back restores everything.** A confirm dialog always explains this; removing the
+  learner's **last** course is allowed with a stronger confirmation.
+- A tutor left with no course for this learner loses the link (their conversation becomes read-only history).
+- "Someone changed this learner — refresh" (409) appears when another Admin saved first; a double-click is harmless.
+- On a newly added course, the "joined" email goes to that course's Admins and **that course's tutor only**; the
+  learner gets the normal course-welcome email.
+- Audit (ids only): `enrolment.added`, `enrolment.withdrawn`, `allocation.scope_changed`.
+- A learner added to a course from the course's **People** page is covered only by *unscoped* tutors; if none exists the
+  learner row shows **No tutor for this course** and appears in the admin overview "Unallocated learners" warning.

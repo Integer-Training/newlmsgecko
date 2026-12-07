@@ -248,10 +248,10 @@ export async function signCourseworkDownloads(keys: string[]): Promise<Record<st
 }
 
 /** ADMIN, or a TUTOR allocated to this learner — the only roles that may grade / attach feedback. */
-async function assertGraderAccess(actor: Actor, learnerId: string): Promise<void> {
+async function assertGraderAccess(actor: Actor, learnerId: string, courseId: string): Promise<void> {
   const ok =
     actor.authenticated &&
-    (actor.role === 'ADMIN' || (actor.role === 'TUTOR' && (await isAllocatedTutor(actor, learnerId))));
+    (actor.role === 'ADMIN' || (actor.role === 'TUTOR' && (await isAllocatedTutor(actor, learnerId, courseId))));
   if (!ok) {
     throw new AppError('You do not have access to grade this submission', ErrorCodes.FORBIDDEN, 403);
   }
@@ -270,7 +270,7 @@ export async function presignFeedbackUploads(
 ): Promise<{ files: PresignedCourseworkFile[] }> {
   const submission = await getSubmissionById(submissionId);
   if (!submission) throw new AppError('Submission not found', ErrorCodes.NOT_FOUND, 404);
-  await assertGraderAccess(actor, submission.learnerId);
+  await assertGraderAccess(actor, submission.learnerId, submission.courseId);
 
   const limits = getUploadLimits();
   for (const f of files) {

@@ -29,7 +29,10 @@ export async function notifyEvidenceSubmitted(ctx: {
   enrolmentId?: string | null;
   pairEnrolmentId?: string | null;
 }): Promise<void> {
-  const tutorIds = new Set((await listTutorsForLearner(ctx.learnerId)).map((t) => t.tutorId));
+  // Decision 8a: only WHOLE-learner (unscoped) links; a tutor scoped to one regular course gets no appr.* alert.
+  const tutorIds = new Set(
+    (await listTutorsForLearner(ctx.learnerId, undefined, { unscopedOnly: true })).map((t) => t.tutorId)
+  );
   if (ctx.pairEnrolmentId) {
     for (const id of await programmeTutorIdsOfEnrolments([ctx.enrolmentId, ctx.pairEnrolmentId])) tutorIds.add(id);
   }
@@ -63,7 +66,10 @@ export async function notifyOtjSubmitted(ctx: {
   learnerId: string;
   exceptUserId?: string;
 }): Promise<void> {
-  const tutorIds = new Set((await listTutorsForLearner(ctx.learnerId)).map((t) => t.tutorId));
+  // Decision 8a: only WHOLE-learner (unscoped) links; a tutor scoped to one regular course gets no appr.* alert.
+  const tutorIds = new Set(
+    (await listTutorsForLearner(ctx.learnerId, undefined, { unscopedOnly: true })).map((t) => t.tutorId)
+  );
   for (const id of await programmeTutorIdsOfEnrolments([ctx.carrierEnrolmentId, ctx.componentEnrolmentId])) {
     tutorIds.add(id);
   }
@@ -141,7 +147,7 @@ export async function notifyGatewayReady(ctx: {
   organizationId: string;
 }): Promise<void> {
   const [tutors, admins] = await Promise.all([
-    listTutorsForLearnerInOrg(ctx.learnerId, ctx.organizationId),
+    listTutorsForLearnerInOrg(ctx.learnerId, ctx.organizationId, { unscopedOnly: true }), // decision 8a
     listOrgAdminIds(ctx.organizationId)
   ]);
   const recipients = [...new Set([...tutors.map((t) => t.tutorId), ...admins])];

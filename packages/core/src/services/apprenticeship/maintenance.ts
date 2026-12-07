@@ -128,7 +128,7 @@ export async function runApprTaskOverdueScan(opts: { today?: string; batchSize?:
   for (let batch = 0; batch < (opts.maxBatches ?? 25); batch += 1) {
     const claimed = await claimOverdueTasks(today, batchSize);
     for (const task of claimed) {
-      const tutors = await listTutorsForLearnerInOrg(task.learnerId, task.organizationId);
+      const tutors = await listTutorsForLearnerInOrg(task.learnerId, task.organizationId, { unscopedOnly: true }); // decision 8a: not a course-scoped tutor
       notifications += await notifyAll(
         [task.learnerId, ...tutors.map((tu) => tu.tutorId)],
         'appr.task.overdue',
@@ -162,7 +162,7 @@ export async function runApprReviewDueScan(opts: { today?: string; batchSize?: n
     for (const review of claimed) {
       const learnerId = learners.get(review.enrolmentId);
       if (!learnerId) continue;
-      const tutors = await listTutorsForLearnerInOrg(learnerId, review.organizationId);
+      const tutors = await listTutorsForLearnerInOrg(learnerId, review.organizationId, { unscopedOnly: true }); // decision 8a
       notifications += await notifyAll(
         tutors.map((tu) => tu.tutorId),
         'appr.review.due',
@@ -266,7 +266,7 @@ async function scanGatewayPage(candidates: Awaited<ReturnType<typeof listGateway
     flagged += 1;
     try {
       const [tutors, admins] = await Promise.all([
-        listTutorsForLearnerInOrg(c.learnerId, c.organizationId),
+        listTutorsForLearnerInOrg(c.learnerId, c.organizationId, { unscopedOnly: true }), // decision 8a
         listOrgAdminIds(c.organizationId)
       ]);
       notifications += await notifyAll(

@@ -23,7 +23,10 @@ vi.mock('@cio/db/audit', () => ({ recordAudit: vi.fn(async () => undefined) }));
 vi.mock('@cio/db/drizzle', () => ({ runInTransaction: (fn: (tx: unknown) => unknown) => fn({}) }));
 vi.mock('@api/services/apprenticeship/progress', () => ({ recomputeEnrolment: vi.fn(async () => null) }));
 vi.mock('@api/services/organization/users', () => ({ createOrgUser: vi.fn() }));
-vi.mock('@api/services/organization/allocation', () => ({ createTutorAllocation: vi.fn() }));
+vi.mock('@api/services/organization/allocation', () => ({
+  createTutorAllocation: vi.fn(),
+  ensureNamedTutorLinkUnscoped: vi.fn(async () => ({ widened: false }))
+}));
 
 import * as q from '@cio/db/queries/apprenticeship';
 import { apprenticeshipRouter } from '@api/routes/apprenticeship';

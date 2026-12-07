@@ -11,7 +11,7 @@ import {
   TNewCourseSection,
   TProfile
 } from '@db/types';
-import { and, count, desc, eq, gt, ilike, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { and, count, desc, eq, gt, ilike, inArray, isNotNull, isNull, ne, or, sql } from 'drizzle-orm';
 
 import { ROLE } from '@cio/utils/constants';
 import { db, type DbOrTxClient } from '@db/drizzle';
@@ -904,7 +904,12 @@ export async function searchLmsCourses(
       .innerJoin(schema.group, eq(schema.course.groupId, schema.group.id))
       .leftJoin(
         schema.groupmember,
-        and(eq(schema.group.id, schema.groupmember.groupId), eq(schema.groupmember.profileId, profileId))
+        and(
+          eq(schema.group.id, schema.groupmember.groupId),
+          eq(schema.groupmember.profileId, profileId),
+          // A withdrawn learner (role 5) no longer finds / sees this course.
+          ne(schema.groupmember.roleId, ROLE.WITHDRAWN)
+        )
       )
       .leftJoin(schema.programCourse, eq(schema.course.id, schema.programCourse.courseId))
       .leftJoin(
@@ -1016,7 +1021,12 @@ export const getEnrolledCourses = async ({
       .innerJoin(schema.group, eq(schema.course.groupId, schema.group.id))
       .leftJoin(
         schema.groupmember,
-        and(eq(schema.group.id, schema.groupmember.groupId), eq(schema.groupmember.profileId, profileId))
+        and(
+          eq(schema.group.id, schema.groupmember.groupId),
+          eq(schema.groupmember.profileId, profileId),
+          // A withdrawn learner (role 5) no longer sees this course in their enrolled list.
+          ne(schema.groupmember.roleId, ROLE.WITHDRAWN)
+        )
       )
       .leftJoin(
         latestComplianceCycles,

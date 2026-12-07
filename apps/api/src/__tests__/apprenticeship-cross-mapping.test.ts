@@ -61,7 +61,10 @@ vi.mock('@api/services/apprenticeship/notifications', () => ({
   notifySafely: async (_label: string, fn: () => Promise<void>) => fn()
 }));
 vi.mock('@api/services/organization/users', () => ({ createOrgUser: vi.fn() }));
-vi.mock('@api/services/organization/allocation', () => ({ createTutorAllocation: vi.fn() }));
+vi.mock('@api/services/organization/allocation', () => ({
+  createTutorAllocation: vi.fn(),
+  ensureNamedTutorLinkUnscoped: vi.fn(async () => ({ widened: false }))
+}));
 
 import * as q from '@cio/db/queries/apprenticeship';
 import { notifyEvidenceSubmitted } from '@api/services/apprenticeship/notifications';

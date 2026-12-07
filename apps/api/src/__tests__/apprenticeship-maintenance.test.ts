@@ -125,7 +125,7 @@ describe('runApprTaskOverdueScan', () => {
     const res = await runApprTaskOverdueScan({ today: '2026-06-10' });
     expect(res).toEqual({ tasks: 1, notifications: 3 });
     // tutors are looked up within the TASK's organization only
-    expect(listTutorsForLearnerInOrg).toHaveBeenCalledWith('lrn', 'org-1');
+    expect(listTutorsForLearnerInOrg).toHaveBeenCalledWith('lrn', 'org-1', { unscopedOnly: true });
     const recipients = vi
       .mocked(insertNotification)
       .mock.calls.map((c) => c[0].userId)
@@ -166,7 +166,7 @@ describe('runApprReviewDueScan', () => {
     const res = await runApprReviewDueScan({ today: '2026-06-10' });
     expect(vi.mocked(q.claimDueReviews).mock.calls[0][0]).toBe('2026-06-17');
     expect(res).toEqual({ reviews: 1, notifications: 1, firstReviewsCreated: 0, gatewayReadyNotified: 0 });
-    expect(listTutorsForLearnerInOrg).toHaveBeenCalledWith('lrn', 'org-1');
+    expect(listTutorsForLearnerInOrg).toHaveBeenCalledWith('lrn', 'org-1', { unscopedOnly: true });
     expect(vi.mocked(insertNotification).mock.calls[0][0]).toMatchObject({
       userId: 'tut1',
       type: 'appr.review.due',
@@ -271,7 +271,7 @@ describe('runApprGatewayReadyScan (safety net for a non-claiming recompute)', ()
     vi.mocked(q.listOrgAdminIds).mockResolvedValue(['adm', 'adm2']);
     const res = await runApprGatewayReadyScan();
     expect(q.claimGatewayReadyNow).toHaveBeenCalledWith('enr-1');
-    expect(listTutorsForLearnerInOrg).toHaveBeenCalledWith('lrn', 'org-1');
+    expect(listTutorsForLearnerInOrg).toHaveBeenCalledWith('lrn', 'org-1', { unscopedOnly: true });
     expect(res).toEqual({ candidates: 1, flagged: 1, notifications: 3 });
     expect(
       vi

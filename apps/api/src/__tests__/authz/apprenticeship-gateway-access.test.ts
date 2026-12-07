@@ -48,7 +48,10 @@ vi.mock('@cio/db/queries/allocation', () => ({
 vi.mock('@cio/db/audit', () => ({ recordAudit: vi.fn(async () => undefined) }));
 vi.mock('@cio/db/drizzle', () => ({ runInTransaction: (fn: (tx: unknown) => unknown) => fn({}) }));
 vi.mock('@api/services/organization/users', () => ({ createOrgUser: vi.fn() }));
-vi.mock('@api/services/organization/allocation', () => ({ createTutorAllocation: vi.fn() }));
+vi.mock('@api/services/organization/allocation', () => ({
+  createTutorAllocation: vi.fn(),
+  ensureNamedTutorLinkUnscoped: vi.fn(async () => ({ widened: false }))
+}));
 vi.mock('@api/services/apprenticeship/notifications', () => ({
   notifyGatewayReadyOrRelease: vi.fn(async () => undefined),
   notifySafely: async (_l: string, fn: () => Promise<void>) => {

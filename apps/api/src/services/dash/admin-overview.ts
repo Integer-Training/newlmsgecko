@@ -20,12 +20,13 @@ import {
   listOrgLearners,
   listUnallocatedEnrolledLearners
 } from '@cio/db/queries/dash';
-import { listAllocatedLearnerIdsByTutors } from '@cio/db/queries/allocation';
+import { listAllocatedLearnerIdsByTutors, listTutorLinksForLearners } from '@cio/db/queries/allocation';
 import { listOrgTutors } from '@cio/db/queries/comms';
 import { getLastSeenForUserIds } from '@cio/db/queries/analytics';
 import { getAssessmentItemsByLesson, getSubmissionStatusRowsForLearners } from '@cio/db/queries/coursework';
 import { getProfileStatusForIds } from '@cio/db/queries/caseload';
 import { computePipelineForRoster } from '@api/services/caseload/caseload';
+import { scopeCoversCourse, scopeReachesAnyCourse } from '@api/services/caseload/tutor-scope';
 import { ROLE } from '@cio/utils/constants';
 import { getCachedOnlineMembers } from '@api/services/dash/online-presence';
 
@@ -188,6 +189,16 @@ export async function getAdminOverview(actor: Actor): Promise<AdminOverview> {
     listAllocatedLearnerIdsByTutors(tutors.map((t) => t.id)),
     getLessonCoursePairs(coursesBase.map((c) => c.courseId))
   ]);
+  // Per-course scope: ONE batched read of every tutor link (scope included) for the allocated learners. Only links that
+  // are actually scoped matter below - with none, the per-tutor numbers are computed exactly as before.
+  const allocatedLearnerIds = [...new Set([...allocByTutor.values()].flat())];
+  const scopedByTutor = new Map<string, Map<string, Set<string>>>();
+  for (const link of await listTutorLinksForLearners(allocatedLearnerIds)) {
+    if (!link.scoped) continue;
+    const perLearner = scopedByTutor.get(link.tutorId) ?? new Map<string, Set<string>>();
+    perLearner.set(link.learnerId, new Set(link.courseIds));
+    scopedByTutor.set(link.tutorId, perLearner);
+  }
   const orgIdSet = new Set(learnerIds);
   const extraIds = [...new Set([...allocByTutor.values()].flat())].filter((id) => !orgIdSet.has(id));
 
@@ -299,13 +310,25 @@ export async function getAdminOverview(actor: Actor): Promise<AdminOverview> {
   // already loaded above (no per-tutor DB reads; allocation-only scoping is unchanged).
   const tutorRows: TutorPerfRow[] = [];
   for (const t of tutors) {
-    const rosterIds = allocByTutor.get(t.id) ?? [];
+    // A scoped link narrows this tutor's numbers to the covered courses (learners with none drop out); an unscoped
+    // link (every existing row) is exactly the previous behaviour.
+    const scoped = scopedByTutor.get(t.id);
+    const rosterIds = (allocByTutor.get(t.id) ?? []).filter((id) => {
+      const sc = scoped?.get(id);
+      return sc === undefined ? true : scopeReachesAnyCourse(sc);
+    });
     const rosterSet = new Set(rosterIds);
     const p = await computePipelineForRoster(
       rosterIds.map((learnerId) => ({ learnerId, name: null, email: null })),
       {
         countsOnly: true,
-        rows: rosterSet.size ? subsAll.filter((r) => rosterSet.has(r.learnerId)) : [],
+        rows: rosterSet.size
+          ? subsAll.filter(
+              (r) =>
+                rosterSet.has(r.learnerId) &&
+                (!scoped?.has(r.learnerId) || scopeCoversCourse(scoped.get(r.learnerId), r.courseId))
+            )
+          : [],
         itemsByLesson,
         lastSeen: lastSeenAll,
         statusMap: statusAll

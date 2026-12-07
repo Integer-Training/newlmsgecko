@@ -1,6 +1,10 @@
 import { AppError, ErrorCodes } from '@api/utils/errors';
 import type { Actor } from '@cio/db/actor';
-import { listAllocatedLearnerIdsByTutors } from '@cio/db/queries/allocation';
+import {
+  getTutorScopesForLearners,
+  listAllocatedLearnerIdsByTutors,
+  type AllocationScope
+} from '@cio/db/queries/allocation';
 import {
   countUnreadNotifications,
   getLessonLinkTargets,
@@ -87,6 +91,12 @@ interface EnrichContext {
   threads: Map<string, { tutorId: string; learnerId: string }>;
   /** Learners CURRENTLY allocated to the recipient tutor; null = recipient is not a tutor (Admin sees any name). */
   allowedLearners: Set<string> | null;
+  /**
+   * The recipient tutor's per-learner course scope ('all' or the course ids their link covers); null = recipient is
+   * not a tutor. A submission's learner name is shown only when its course is in scope — message rows ignore this
+   * (messaging stays any-link).
+   */
+  scopes: Map<string, AllocationScope> | null;
   /** Whether the recipient may be shown any learner name at all (tutor with allocation, or Admin). */
   mayNameLearners: boolean;
 }
@@ -99,6 +109,7 @@ const EMPTY_CTX: EnrichContext = {
   names: new Map(),
   threads: new Map(),
   allowedLearners: null,
+  scopes: null,
   mayNameLearners: false
 };
 
@@ -122,11 +133,14 @@ function enrich(
       // old rows (no actor), de-allocated learners and forged actor ids all fall back to the generic text.
       const learnerId = row.actorId;
       const learnerName = learnerId ? ctx.names.get(learnerId) : null;
+      // Per-course scope: a tutor scoped to course 1 is not shown the name behind a course-2 submission.
+      const scope = learnerId ? ctx.scopes?.get(learnerId) : undefined;
+      const courseInScope = scope === 'all' || (scope instanceof Set && !!lesson && scope.has(lesson.courseId));
       const permitted =
         !!learnerId &&
         !!learnerName &&
         !!row.entityId &&
-        (ctx.allowedLearners ? ctx.allowedLearners.has(learnerId) : ctx.mayNameLearners);
+        (ctx.allowedLearners ? ctx.allowedLearners.has(learnerId) && courseInScope : ctx.mayNameLearners);
       if (permitted) {
         return {
           ...base,
@@ -321,12 +335,13 @@ export async function getNotificationCentre(
   const needsAllocationGate = rows.some(
     (r) => (r.type === 'submission.created' && r.actorId) || (r.type === 'message.received' && r.entityId)
   );
-  const [lessons, threadRows, allocation] = await Promise.all([
+  const [lessons, threadRows, allocation, scopes] = await Promise.all([
     getLessonLinkTargets(lessonIds),
     getThreadsByIds(threadIds),
     actor.role === 'TUTOR' && needsAllocationGate
       ? listAllocatedLearnerIdsByTutors([actor.userId])
-      : Promise.resolve(null)
+      : Promise.resolve(null),
+    actor.role === 'TUTOR' && needsAllocationGate ? getTutorScopesForLearners(actor.userId) : Promise.resolve(null)
   ]);
   const threads = new Map(threadRows.map((t) => [t.id, { tutorId: t.tutorId, learnerId: t.learnerId }]));
   const allowedLearners = allocation ? new Set(allocation.get(actor.userId) ?? []) : null;
@@ -376,6 +391,7 @@ export async function getNotificationCentre(
     names,
     threads,
     allowedLearners,
+    scopes,
     // A tutor is named-only via the allocation set; an Admin may see any name; nobody else is ever shown one.
     mayNameLearners: actor.role === 'ADMIN'
   };

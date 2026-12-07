@@ -25,6 +25,7 @@ vi.mock('@cio/db/queries/allocation', () => ({
 }));
 vi.mock('@api/services/organization/allocation', () => ({
   createTutorAllocation: vi.fn(async () => ({ id: 'alloc-1' })),
+  ensureNamedTutorLinkUnscoped: vi.fn(async () => ({ widened: false })),
   removeTutorAllocation: vi.fn(async () => ({ id: 'alloc-1' }))
 }));
 vi.mock('@cio/db/audit', () => ({ recordAudit: vi.fn(async () => undefined) }));

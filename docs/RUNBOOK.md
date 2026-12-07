@@ -177,3 +177,48 @@ order by occurred_at desc limit 50;
   closes uploads and grading for that item.
 - Every rejected request now shows its reason in the UI. To diagnose a "button does nothing" report on the server:
   `docker logs pearl-api | grep <path>` — validator 400s are NOT written to the Activity log (`system_event_log`).
+
+### Managing a learner's courses and tutor per course  *(2026-12-01)*
+
+**Admin only.** Access rules: `ACCESS.md` §8.1–8.3; flow: `ONBOARDING-MODEL.md` §12.
+
+| Task | Where | What happens |
+|---|---|---|
+| **Add / change / remove a learner's course** | Learners page → row action **Manage courses** | Lists the learner's courses with a tutor each. **Add course** → choose the course (the current tutor is pre-selected; pick another if needed). **Remove** → confirm. **Save** applies the whole list at once. |
+| **Tutor isn't in the list** | same dialog → **Add a tutor to this course…** | Adds an existing active tutor to the course team (`POST /organization/management/courses/:id/team`), then they can be chosen. |
+| **Create a learner on several courses** | Learners page → **Create learner** | Repeat the *course + tutor* row; first row's tutor is the primary tutor. |
+
+**Remove a course = withdraw, not delete.** The learner's work, marks, progress and certificate are kept (groupmember
+role 3 → **5 WITHDRAWN**). They lose access and the course disappears from the People page. **Adding the course back
+restores everything**; an invite or join link will **not** re-enrol them (403 "enrolment was withdrawn") — only this dialog does.
+
+**Errors you may see:** "changed by someone else — refresh" (409: another admin saved first, or the page is stale — reopen
+the dialog); "tutor is not on the team for <course>" (400: add them to the course first); "tutor is not active" (400);
+"only a published course" (400). A "No tutor for this course" badge on a learner means every tutor of that learner is
+scoped to other courses — assign one in Manage courses.
+
+**Read-only SQL (run on the production DB via the Supabase SQL editor / MCP — SELECT only):**
+```sql
+-- how many tutor links are scoped to specific courses (0 before anyone uses Manage courses)
+select count(*) from tutor_allocation where scoped;
+-- the scoped links and their courses
+select ta.id, ta.learner_id, ta.tutor_id, array_agg(tac.course_id) as courses
+from tutor_allocation ta
+left join tutor_allocation_course tac on tac.allocation_id = ta.id
+where ta.scoped
+group by ta.id, ta.learner_id, ta.tutor_id;
+-- withdrawn course memberships (role 5 = WITHDRAWN)
+select count(*) from groupmember where role_id = 5;
+-- who withdrew / re-enrolled / re-scoped (ids only)
+select occurred_at, actor_user_id, action, metadata
+from audit_event
+where action in ('enrolment.added','enrolment.withdrawn','allocation.scope_changed')
+order by occurred_at desc limit 50;
+```
+Before the first release these should read **0 scoped rows and 0 withdrawn** (nobody has used Manage courses yet).
+
+**Rollback (previous image).** Migration `0044` is additive and stays in place. The old code ignores `scoped`, so while it
+runs **a scoped tutor would temporarily see ALL of that learner's courses**, and withdrawn learners stay hidden (their
+role is no longer 3). So before rolling back, run the "scoped links" query above; if it returns rows, either roll forward
+instead or tell the affected tutors. Do not delete `tutor_allocation_course` rows or role 5 to "clean up" — that would
+re-expose or lose data.

@@ -421,7 +421,7 @@ export async function reviewOnboardingDocument(
   if (becameComplete) {
     await notifySafely('onboarding complete', async () => {
       const [tutors, admins] = await Promise.all([
-        listTutorsForLearnerInOrg(enrolment.learnerId, enrolment.organizationId),
+        listTutorsForLearnerInOrg(enrolment.learnerId, enrolment.organizationId, { unscopedOnly: true }), // decision 8a
         listOrgAdminIds(enrolment.organizationId)
       ]);
       const recipients = [...new Set([...tutors.map((t) => t.tutorId), ...admins])];

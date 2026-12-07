@@ -58,7 +58,7 @@ export function openApprenticeshipByLearnerSql(learnerCol: string, programmeCol:
 export function tutorReachInSql(learnerCol: string, programmeCol: string, tutorId: string): SQL {
   const l = sql.raw(learnerCol);
   const p = sql.raw(programmeCol);
-  return sql`(${l} in (select ta.learner_id from tutor_allocation ta where ta.tutor_id = ${tutorId})
+  return sql`(${l} in (select ta.learner_id from tutor_allocation ta where ta.tutor_id = ${tutorId} and ta.scoped = false)
     or ${p} in (select apt.programme_id from appr_programme_tutor apt where apt.tutor_id = ${tutorId})
     or (${l}, ${p}) in (select me.learner_id, me.programme_id from appr_enrolment me
       join appr_enrolment lk on (lk.primary_enrolment_id = me.id or lk.id = me.primary_enrolment_id)

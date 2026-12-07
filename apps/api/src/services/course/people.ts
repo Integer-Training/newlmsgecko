@@ -27,7 +27,9 @@ import { getWelcomeSessionIcs } from './session-invite';
  */
 export async function listCourseMembers(courseId: string) {
   try {
-    return getCourseMembers(courseId);
+    // Withdrawn learners (role WITHDRAWN) keep their membership row (work/marks/certificate survive) but are not
+    // course members any more - never listed on the People page or the v1 API.
+    return (await getCourseMembers(courseId)).filter((m) => Number(m.roleId) !== ROLE.WITHDRAWN);
   } catch (error) {
     if (error instanceof AppError) {
       throw error;

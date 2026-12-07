@@ -25,7 +25,8 @@ vi.mock('@cio/db/queries/dash', () => ({
   listUnallocatedEnrolledLearners: vi.fn()
 }));
 vi.mock('@cio/db/queries/allocation', () => ({
-  listAllocatedLearnerIdsByTutors: vi.fn(async () => new Map())
+  listAllocatedLearnerIdsByTutors: vi.fn(async () => new Map()),
+  listTutorLinksForLearners: vi.fn(async () => [])
 }));
 vi.mock('@cio/db/queries/caseload', () => ({ getProfileStatusForIds: vi.fn(async () => new Map()) }));
 vi.mock('@cio/db/queries/comms', () => ({ listOrgTutors: vi.fn(async () => []) }));

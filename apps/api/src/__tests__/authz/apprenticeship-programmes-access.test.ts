@@ -50,7 +50,10 @@ vi.mock('@cio/db/drizzle', () => ({ runInTransaction: (fn: (tx: unknown) => unkn
 vi.mock('@api/services/apprenticeship/progress', () => ({ recomputeEnrolment: vi.fn(async () => null) }));
 // The enrolment service (mounted on the same router) provisions accounts + allocations; neither is exercised here.
 vi.mock('@api/services/organization/users', () => ({ createOrgUser: vi.fn() }));
-vi.mock('@api/services/organization/allocation', () => ({ createTutorAllocation: vi.fn() }));
+vi.mock('@api/services/organization/allocation', () => ({
+  createTutorAllocation: vi.fn(),
+  ensureNamedTutorLinkUnscoped: vi.fn(async () => ({ widened: false }))
+}));
 
 import * as q from '@cio/db/queries/apprenticeship';
 import { apprenticeshipRouter } from '@api/routes/apprenticeship';

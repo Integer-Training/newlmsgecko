@@ -751,7 +751,9 @@ export async function listUnallocatedEnrolledLearners(
     // Real, active learners only: not deactivated, and an ORG learner (an admin/tutor enrolled as a student isn't an orphan).
     eq(schema.profile.status, 'ACTIVE'),
     sql`exists (select 1 from ${schema.organizationmember} where ${schema.organizationmember.profileId} = ${schema.profile.id} and ${schema.organizationmember.organizationId} = ${orgId} and ${schema.organizationmember.roleId} = ${ROLE_STUDENT})`,
-    sql`not exists (select 1 from ${schema.tutorAllocation} where ${schema.tutorAllocation.learnerId} = ${schema.profile.id} and ${schema.tutorAllocation.organizationId} = ${orgId})`
+    // No tutor link COVERING this enrolled course: unscoped links cover every course; a scoped link only the courses
+    // listed in tutor_allocation_course. With no scoped links this is exactly "no allocation row in this org".
+    sql`not exists (select 1 from ${schema.tutorAllocation} where ${schema.tutorAllocation.learnerId} = ${schema.profile.id} and ${schema.tutorAllocation.organizationId} = ${orgId} and (${schema.tutorAllocation.scoped} = false or exists (select 1 from ${schema.tutorAllocationCourse} where ${schema.tutorAllocationCourse.allocationId} = ${schema.tutorAllocation.id} and ${schema.tutorAllocationCourse.courseId} = ${schema.course.id})))`
   );
   const [countRows, learners] = await Promise.all([
     client

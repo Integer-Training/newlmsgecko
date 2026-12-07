@@ -1,6 +1,10 @@
 import { AppError, ErrorCodes } from '@api/utils/errors';
 import { getEnrolmentForActor, requireAuthed } from '@api/services/apprenticeship/access';
-import { createTutorAllocation, removeTutorAllocation } from '@api/services/organization/allocation';
+import {
+  createTutorAllocation,
+  ensureNamedTutorLinkUnscoped,
+  removeTutorAllocation
+} from '@api/services/organization/allocation';
 import type { Actor } from '@cio/db/actor';
 import { recordAudit } from '@cio/db/audit';
 import { runInTransaction } from '@cio/db/drizzle';
@@ -90,6 +94,8 @@ export async function addNamedTutor(actor: Actor, enrolmentId: string, tutorId: 
     // Already the named tutor is exactly the state we want.
     if (!(error instanceof AppError && error.statusCode === 409)) throw error;
   }
+  // The named tutor is always a WHOLE-learner link: a pre-existing course-scoped link becomes unscoped (decision 6a).
+  await ensureNamedTutorLinkUnscoped(a.orgId, a, { tutorId, learnerId: enrolment.learnerId });
   return getEnrolmentTutors(a, enrolment.id);
 }
 

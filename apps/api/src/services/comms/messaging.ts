@@ -1,8 +1,15 @@
 import { AppError, ErrorCodes } from '@api/utils/errors';
 import type { Actor } from '@cio/db/actor';
 import { MESSAGE_MAX_LENGTH } from '@cio/utils/constants';
-import { isTutorAllocatedToLearner, listLearnersForTutor, listTutorsForLearner } from '@cio/db/queries/allocation';
-import { getProfileStatusForIds } from '@cio/db/queries/caseload';
+import {
+  getTutorScopesForLearners,
+  isTutorAllocatedToLearner,
+  listLearnersForTutor,
+  listTutorLinksForLearners,
+  listTutorsForLearner
+} from '@cio/db/queries/allocation';
+import { getEnrolmentsForLearners, getProfileStatusForIds } from '@cio/db/queries/caseload';
+import { coursesCoveredByLink, type CourseLabel } from '@api/services/comms/tutor-courses';
 import { getProfileById } from '@cio/db/queries/auth';
 import { getOrganizationById } from '@cio/db/queries/organization';
 import {
@@ -173,15 +180,28 @@ export async function listConversations(actor: Actor): Promise<ConversationSumma
  * name then id so the list — and the default pick — is stable between visits. `email` is the allocated
  * tutor's contact address (allocation-guarded: only the learner's own tutors are ever listed). Empty → empty state.
  */
-export async function getMyTutors(actor: Actor): Promise<{ tutorId: string; name: string; email: string | null }[]> {
+export async function getMyTutors(
+  actor: Actor
+): Promise<{ tutorId: string; name: string; email: string | null; courses: CourseLabel[] }[]> {
   assertAuthed(actor);
-  const tutors = await listTutorsForLearner(actor.userId);
+  const [tutors, links, enrolments] = await Promise.all([
+    listTutorsForLearner(actor.userId),
+    listTutorLinksForLearners([actor.userId]),
+    getEnrolmentsForLearners([actor.userId])
+  ]);
   const names = new Map((await getProfileNamesByIds(tutors.map((t) => t.tutorId))).map((p) => [p.id, p.name]));
-  const named = tutors.map((t) => ({
-    tutorId: t.tutorId,
-    name: names.get(t.tutorId) ?? 'Your tutor',
-    email: t.email ?? null
-  }));
+  // Which of the learner's course(s) each tutor handles (unscoped link = every enrolled course).
+  const enrolled = enrolments.map((e) => ({ courseId: e.courseId, title: e.title }));
+  const linkByTutor = new Map(links.map((l) => [l.tutorId, l] as const));
+  const named = tutors.map((t) => {
+    const link = linkByTutor.get(t.tutorId);
+    return {
+      tutorId: t.tutorId,
+      name: names.get(t.tutorId) ?? 'Your tutor',
+      email: t.email ?? null,
+      courses: link ? coursesCoveredByLink(link.scoped ? link.courseIds : 'all', enrolled) : []
+    };
+  });
   return named.sort((a, b) => a.name.localeCompare(b.name) || a.tutorId.localeCompare(b.tutorId));
 }
 
@@ -192,14 +212,31 @@ export async function getMyTutors(actor: Actor): Promise<{ tutorId: string; name
  */
 export async function getMyLearners(
   actor: Actor
-): Promise<{ learnerId: string; name: string; email: string | null }[]> {
+): Promise<{ learnerId: string; name: string; email: string | null; courses: CourseLabel[] }[]> {
   assertAuthed(actor);
   if (actor.role !== 'TUTOR') return [];
   const learners = await listLearnersForTutor(actor.userId);
-  const status = await getProfileStatusForIds(learners.map((l) => l.learnerId));
+  const learnerIds = learners.map((l) => l.learnerId);
+  const [status, scopes, enrolments] = await Promise.all([
+    getProfileStatusForIds(learnerIds),
+    getTutorScopesForLearners(actor.userId, learnerIds),
+    getEnrolmentsForLearners(learnerIds)
+  ]);
+  // Per learner: the course(s) THIS tutor handles (unscoped link = every enrolled course).
+  const enrolledByLearner = new Map<string, CourseLabel[]>();
+  for (const e of enrolments) {
+    const list = enrolledByLearner.get(e.learnerId) ?? [];
+    list.push({ courseId: e.courseId, title: e.title });
+    enrolledByLearner.set(e.learnerId, list);
+  }
   return learners
     .filter((l) => (status.get(l.learnerId) ?? 'ACTIVE') !== 'DEACTIVATED')
-    .map((l) => ({ learnerId: l.learnerId, name: l.name ?? 'Learner', email: l.email ?? null }))
+    .map((l) => ({
+      learnerId: l.learnerId,
+      name: l.name ?? 'Learner',
+      email: l.email ?? null,
+      courses: coursesCoveredByLink(scopes.get(l.learnerId), enrolledByLearner.get(l.learnerId) ?? [])
+    }))
     .sort((a, b) => a.name.toLowerCase().localeCompare(b.name.toLowerCase()) || a.learnerId.localeCompare(b.learnerId));
 }
 

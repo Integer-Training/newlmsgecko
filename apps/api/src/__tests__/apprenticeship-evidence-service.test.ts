@@ -43,7 +43,10 @@ vi.mock('@api/services/apprenticeship/progress', () => ({
   }))
 }));
 vi.mock('@api/services/organization/users', () => ({ createOrgUser: vi.fn() }));
-vi.mock('@api/services/organization/allocation', () => ({ createTutorAllocation: vi.fn() }));
+vi.mock('@api/services/organization/allocation', () => ({
+  createTutorAllocation: vi.fn(),
+  ensureNamedTutorLinkUnscoped: vi.fn(async () => ({ widened: false }))
+}));
 
 import * as q from '@cio/db/queries/apprenticeship';
 import { recordAudit } from '@cio/db/audit';

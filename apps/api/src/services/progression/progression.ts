@@ -1,7 +1,14 @@
 import { AppError, ErrorCodes } from '@api/utils/errors';
 import type { Actor } from '@cio/db/actor';
 import { isPassingResult } from '@cio/utils/constants';
-import { listAllocatedLearnersForOrg, listLearnersForTutor, type AllocatedLearner } from '@cio/db/queries/allocation';
+import {
+  getTutorCourseScope,
+  getTutorScopesForLearners,
+  listAllocatedLearnersForOrg,
+  listLearnersForTutor,
+  type AllocatedLearner,
+  type AllocationScope
+} from '@cio/db/queries/allocation';
 import { listOrgLearners } from '@cio/db/queries/dash';
 import {
   getCoursesForLearners,
@@ -21,6 +28,12 @@ import { getCourseProgressReport, getLatestMarkedResultsForCourse } from '@cio/d
 import { getLastSeenForUserIds } from '@cio/db/queries/analytics';
 import { isAllocatedTutor } from '@api/middlewares/guards';
 import { mapLimit } from '@api/utils/map-limit';
+import {
+  hasScopedLinks,
+  scopeCoversCourse,
+  scopeReachesAnyCourse,
+  type TutorScopeMap
+} from '@api/services/caseload/tutor-scope';
 
 // Tutor Learner-Progression (PearlLMS Phase 9) — read-only view of allocated learners' progress across
 // courses, composed from the shared progress/coursework/time primitives. Roster is allocation-sourced
@@ -153,8 +166,21 @@ function activityOf(status: string | undefined, lastSeen: string | null | undefi
  * dropdown). Learners with no courses appear at 0% / 0-of-0.
  */
 export async function getProgression(actor: Actor, courseId?: string): Promise<ProgressionList> {
-  const roster = await loadRoster(actor);
-  return buildProgressionForRoster(roster, courseId);
+  let roster = await loadRoster(actor);
+  // Per-course scope (TUTOR only): when any of the tutor's links is scoped, only the in-scope (learner, course)
+  // pairs count - the dropdown, each learner's target course and start date. With no scoped link: unchanged.
+  let scopes: TutorScopeMap | undefined;
+  if (actor.authenticated && actor.role === 'TUTOR') {
+    const all = await getTutorScopesForLearners(
+      actor.userId,
+      roster.map((l) => l.learnerId)
+    );
+    if (hasScopedLinks(all)) {
+      scopes = all;
+      roster = roster.filter((l) => scopeReachesAnyCourse(all.get(l.learnerId)));
+    }
+  }
+  return buildProgressionForRoster(roster, courseId, scopes);
 }
 
 /**
@@ -172,17 +198,37 @@ export async function getOrgProgression(actor: Actor, courseId?: string): Promis
   return buildProgressionForRoster(roster, courseId);
 }
 
-async function buildProgressionForRoster(roster: AllocatedLearner[], courseId?: string): Promise<ProgressionList> {
+async function buildProgressionForRoster(
+  roster: AllocatedLearner[],
+  courseId?: string,
+  scopes?: TutorScopeMap
+): Promise<ProgressionList> {
   const rosterIds = roster.map((l) => l.learnerId);
 
-  const [statusMap, lastSeen, enrolments, rosterCourses] = await Promise.all([
+  const [statusMap, lastSeen, allEnrolments, rosterCourses] = await Promise.all([
     getProfileStatusForIds(rosterIds),
     getLastSeenForUserIds(rosterIds),
     getEnrolmentsForLearners(rosterIds),
-    getCoursesForLearners(rosterIds)
+    // Scoped tutor: the dropdown is derived from the covered enrolments below, so skip the unscoped course read.
+    scopes ? Promise.resolve([]) : getCoursesForLearners(rosterIds)
   ]);
 
-  const courses = rosterCourses.map((c) => ({ courseId: c.courseId, title: c.title }));
+  const enrolments = scopes
+    ? allEnrolments.filter((e) => scopeCoversCourse(scopes.get(e.learnerId), e.courseId))
+    : allEnrolments;
+
+  let courses = rosterCourses.map((c) => ({ courseId: c.courseId, title: c.title }));
+  if (scopes) {
+    const byCourse = new Map<string, { title: string; learners: Set<string> }>();
+    for (const e of enrolments) {
+      const cur = byCourse.get(e.courseId) ?? { title: e.title, learners: new Set<string>() };
+      cur.learners.add(e.learnerId);
+      byCourse.set(e.courseId, cur);
+    }
+    courses = [...byCourse.entries()]
+      .sort((a, b) => b[1].learners.size - a[1].learners.size)
+      .map(([cid, v]) => ({ courseId: cid, title: v.title }));
+  }
 
   // Enrolments grouped per learner, and the derived start-date + target course per learner.
   const enrolByLearner = new Map<string, LearnerEnrolment[]>();
@@ -310,8 +356,16 @@ export async function getProgressionDetail(actor: Actor, learnerId: string): Pro
   if (!inRoster || tutorNotAllocated) {
     throw new AppError('This learner is not in your caseload', ErrorCodes.FORBIDDEN, 403);
   }
+  // Per-course scope: a tutor sees only the courses their link covers (a scoped link with none = 403).
+  let scope: AllocationScope | null = 'all';
+  if (actor.authenticated && actor.role === 'TUTOR') {
+    scope = await getTutorCourseScope(actor.userId, learnerId);
+    if (!scopeReachesAnyCourse(scope ?? undefined)) {
+      throw new AppError('This learner is not in your caseload', ErrorCodes.FORBIDDEN, 403);
+    }
+  }
 
-  const [enrolments, subs, timeRows] = await Promise.all([
+  const [allEnrolments, subs, timeRows] = await Promise.all([
     getEnrolmentsForLearners([learnerId]),
     getSubmissionsWithContextForLearners([learnerId]),
     getUnitTimeForLearners([learnerId])
@@ -330,7 +384,10 @@ export async function getProgressionDetail(actor: Actor, learnerId: string): Pro
     else subsByCourseLesson.set(key, [s]);
   }
 
-  // Courses = the learner's distinct enrolments, earliest first (nulls last), then by title for determinism.
+  // Courses = the learner's distinct enrolments (only the tutor's in-scope ones), earliest first (nulls last), then
+  // by title for determinism.
+  const scopeSet = scope instanceof Set ? scope : null;
+  const enrolments = scopeSet ? allEnrolments.filter((e) => scopeSet.has(e.courseId)) : allEnrolments;
   const orderedEnrolments = [...enrolments].sort((a, b) => {
     const ta = a.enrolledAt ? new Date(a.enrolledAt).getTime() : Number.MAX_SAFE_INTEGER;
     const tb = b.enrolledAt ? new Date(b.enrolledAt).getTime() : Number.MAX_SAFE_INTEGER;

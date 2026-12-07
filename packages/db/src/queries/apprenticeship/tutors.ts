@@ -20,7 +20,7 @@ const ROLE_TUTOR_ID = 2;
  * correlated subquery would silently match its own table.
  */
 export function tutorReachSql(learnerCol: string, programmeCol: string, tutorId: string) {
-  return sql`(exists (select 1 from tutor_allocation ta where ta.learner_id = ${sql.raw(learnerCol)} and ta.tutor_id = ${tutorId})
+  return sql`(exists (select 1 from tutor_allocation ta where ta.learner_id = ${sql.raw(learnerCol)} and ta.tutor_id = ${tutorId} and ta.scoped = false)
     or exists (select 1 from appr_programme_tutor apt where apt.programme_id = ${sql.raw(programmeCol)} and apt.tutor_id = ${tutorId})
     or exists (select 1 from appr_enrolment me join appr_enrolment lk on (lk.primary_enrolment_id = me.id or lk.id = me.primary_enrolment_id)
       join appr_programme_tutor lpt on lpt.programme_id = lk.programme_id
@@ -48,7 +48,7 @@ export function tutorsDisplaySql(learnerCol: string, programmeCol: string, orgCo
     (select json_agg(json_build_object('id', x.id, 'name', x.name, 'kind', 'NAMED', 'email', x.email) order by x.name) from (
       select tp.id, coalesce(nullif(tu.name, ''), tp.fullname) as name, tp.email as email
       from tutor_allocation ta join profile tp on tp.id = ta.tutor_id left join "user" tu on tu.id = tp.id
-      where ta.learner_id = ${l} and ta.organization_id = ${o}) x
+      where ta.learner_id = ${l} and ta.organization_id = ${o} and ta.scoped = false) x
      having count(*) > 0),
     (select json_agg(json_build_object('id', y.id, 'name', y.name, 'kind', 'PROGRAMME') order by y.name) from (
       select pp.id, coalesce(nullif(pu.name, ''), pp.fullname, pp.email) as name
@@ -64,7 +64,7 @@ export function noTutorSql(learnerCol: string, programmeCol: string, orgCol: str
   const l = sql.raw(learnerCol);
   const p = sql.raw(programmeCol);
   const o = sql.raw(orgCol);
-  return sql`(not exists (select 1 from tutor_allocation nta where nta.learner_id = ${l} and nta.organization_id = ${o})
+  return sql`(not exists (select 1 from tutor_allocation nta where nta.learner_id = ${l} and nta.organization_id = ${o} and nta.scoped = false)
     and not exists (select 1 from appr_programme_tutor npt
       join organizationmember nom on nom.organization_id = npt.organization_id and nom.profile_id = npt.tutor_id and nom.role_id = ${ROLE_TUTOR_ID}
       where npt.programme_id = ${p} and npt.organization_id = ${o}))`;
@@ -174,13 +174,24 @@ export async function filterProgrammeIdsInOrg(organizationId: string, programmeI
   return rows.map((r) => r.id);
 }
 
-/** The allocation row pairing this tutor with this learner in the org, if any (to remove a named tutor). */
+/**
+ * The UNSCOPED allocation row pairing this tutor with this learner in the org, if any (to remove a named tutor). A
+ * tutor limited to one course by Manage courses (scoped link) is not a named tutor, so this never returns that link
+ * and the apprenticeship screens can never delete it.
+ */
 export async function getAllocationIdForPair(organizationId: string, tutorId: string, learnerId: string) {
   const ta = schema.tutorAllocation;
   const [row] = await db
     .select({ id: ta.id })
     .from(ta)
-    .where(and(eq(ta.organizationId, organizationId), eq(ta.tutorId, tutorId), eq(ta.learnerId, learnerId)))
+    .where(
+      and(
+        eq(ta.organizationId, organizationId),
+        eq(ta.tutorId, tutorId),
+        eq(ta.learnerId, learnerId),
+        eq(ta.scoped, false)
+      )
+    )
     .limit(1);
   return row?.id ?? null;
 }

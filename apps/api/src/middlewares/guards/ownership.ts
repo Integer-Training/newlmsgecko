@@ -94,9 +94,21 @@ export function requireMarkingAccess(getLearnerId?: (c: Context) => string | nul
  * Only a TUTOR actor qualifies; anonymous/Admin/Manager/Learner → false here (Admin's marking access is
  * granted separately in requireMarkingAccess).
  */
-export async function isAllocatedTutor(actor: Actor, learnerId: string | null | undefined): Promise<boolean> {
+export async function isAllocatedTutor(
+  actor: Actor,
+  learnerId: string | null | undefined,
+  courseId?: string | null,
+  opts?: { unscopedOnly?: boolean }
+): Promise<boolean> {
   if (!actor.authenticated || actor.role !== 'TUTOR' || !learnerId) return false;
-  return isTutorAllocatedToLearner(actor.userId, learnerId);
+  // Apprenticeship callers (Gecko-only): only a WHOLE-learner link counts — a tutor scoped to one regular course by
+  // Manage courses is not the apprentice's tutor (decision 8a). Never combined with a course.
+  if (opts?.unscopedOnly) return isTutorAllocatedToLearner(actor.userId, learnerId, { unscopedOnly: true });
+  // With a course: the link must also COVER it (unscoped, or the course is in its scope). Without: ANY link
+  // (messaging / identity only — never use the course-less form for a course-specific decision).
+  return courseId
+    ? isTutorAllocatedToLearner(actor.userId, learnerId, courseId)
+    : isTutorAllocatedToLearner(actor.userId, learnerId);
 }
 
 /**
@@ -124,11 +136,11 @@ export async function visibleLearnerIdsForCourse(actor: Actor, courseId: string)
  * the call site. Closes the stock `GET /course/:courseId/progress?profileId` IDOR (any enrolled learner could
  * read a classmate's grades). Learner self-progress otherwise flows through the self-only `/learner-progress`.
  */
-export async function canReadLearnerProgress(actor: Actor, learnerId: string): Promise<boolean> {
+export async function canReadLearnerProgress(actor: Actor, learnerId: string, courseId?: string): Promise<boolean> {
   if (!actor.authenticated || !learnerId) return false;
   if (actor.userId === learnerId) return true; // self
   if (actor.role === 'ADMIN' || actor.role === 'MANAGER') return true;
-  return isAllocatedTutor(actor, learnerId);
+  return isAllocatedTutor(actor, learnerId, courseId);
 }
 
 /** 404 helper — hide existence from callers who shouldn't know the resource is there. */
@@ -359,11 +371,15 @@ export async function assertCourseMaterialDownloadAccess(
  * May this actor read this submission? SELF (own coursework) OR the learner's allocated TUTOR OR
  * ADMIN. Manager and any non-allocated tutor → false. Backs the read + file-download guards.
  */
-export async function canReadCoursework(actor: Actor, submission: { learnerId: string }): Promise<boolean> {
+export async function canReadCoursework(
+  actor: Actor,
+  submission: { learnerId: string; courseId?: string | null }
+): Promise<boolean> {
   if (!actor.authenticated) return false;
   if (actor.role === 'ADMIN') return true;
   if (isSelf(actor, submission.learnerId)) return true;
-  if (actor.role === 'TUTOR') return isAllocatedTutor(actor, submission.learnerId);
+  // Per-course scope: the tutor's link must cover the SUBMISSION's course.
+  if (actor.role === 'TUTOR') return isAllocatedTutor(actor, submission.learnerId, submission.courseId);
   return false;
 }
 
@@ -415,11 +431,12 @@ export async function assertCourseworkDownloadAccess(actor: Actor, keys: string[
   }
 
   // Per-request memo ONLY (never across requests): canReadCoursework depends on just (actor, owning row's
-  // learnerId), so many keys of one learner cost a single allocation check.
+  // learnerId + courseId), so many keys of one learner+course cost a single allocation check.
   const readable = new Map<string, Promise<boolean>>();
-  const canRead = (learnerId: string) => {
-    let p = readable.get(learnerId);
-    if (!p) readable.set(learnerId, (p = canReadCoursework(actor, { learnerId })));
+  const canRead = (learnerId: string, courseId: string | null | undefined) => {
+    const memoKey = `${learnerId}:${courseId ?? ''}`;
+    let p = readable.get(memoKey);
+    if (!p) readable.set(memoKey, (p = canReadCoursework(actor, { learnerId, courseId })));
     return p;
   };
 
@@ -439,7 +456,7 @@ export async function assertCourseworkDownloadAccess(actor: Actor, keys: string[
   const results = await Promise.all(
     [...new Set(keys)].map(async (key) => {
       const submission = await ownerOf(key);
-      return !!submission && (await canRead(submission.learnerId));
+      return !!submission && (await canRead(submission.learnerId, submission.courseId));
     })
   );
   if (!results.every(Boolean)) {

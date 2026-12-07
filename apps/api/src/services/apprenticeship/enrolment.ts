@@ -15,7 +15,7 @@ import { lockEnrolmentsInOrder } from '@api/services/apprenticeship/pair-lock';
 import { countedHalves } from '@api/services/apprenticeship/withdrawn';
 import { recomputeEnrolment, todayIso, type EnrolmentProgressDetail } from '@api/services/apprenticeship/progress';
 import { createOrgUser } from '@api/services/organization/users';
-import { createTutorAllocation } from '@api/services/organization/allocation';
+import { createTutorAllocation, ensureNamedTutorLinkUnscoped } from '@api/services/organization/allocation';
 import type { Actor } from '@cio/db/actor';
 import { recordAudit } from '@cio/db/audit';
 import { runInTransaction, type TxClient } from '@cio/db/drizzle';
@@ -598,6 +598,8 @@ async function enrolApprentice(
     // Already allocated to this tutor is exactly the state we want.
     if (!(error instanceof AppError && error.statusCode === 409)) throw error;
   }
+  // The named tutor is always a WHOLE-learner link (decision 6a): widen a pre-existing course-scoped link.
+  await ensureNamedTutorLinkUnscoped(a.orgId, a, { tutorId: input.tutorId, learnerId });
 
   // Carrier first. Together, the diploma carries; otherwise the single programme is standalone, or a component of the
   // learner's open enrolment of the other type (decided under the lock inside the transaction).

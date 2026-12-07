@@ -96,7 +96,8 @@ async function getComplianceCourseOrThrow(courseId: string) {
 export async function assertCourseComplianceHistoryAccess(
   currentProfileId: string,
   targetProfileId: string,
-  actor: Actor
+  actor: Actor,
+  courseId?: string
 ) {
   if (currentProfileId === targetProfileId) {
     return;
@@ -106,7 +107,7 @@ export async function assertCourseComplianceHistoryAccess(
     return;
   }
 
-  if (await isAllocatedTutor(actor, targetProfileId)) {
+  if (await isAllocatedTutor(actor, targetProfileId, courseId)) {
     return;
   }
 
@@ -395,7 +396,7 @@ export async function getLearnerComplianceHistory(
   actor: Actor
 ) {
   await getComplianceCourseOrThrow(courseId);
-  await assertCourseComplianceHistoryAccess(currentProfileId, targetProfileId, actor);
+  await assertCourseComplianceHistoryAccess(currentProfileId, targetProfileId, actor, courseId);
 
   const history = await getCourseComplianceHistoryRows(courseId, targetProfileId);
 

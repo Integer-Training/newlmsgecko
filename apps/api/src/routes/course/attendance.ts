@@ -36,7 +36,7 @@ export const attendanceRouter = new Hono().post(
       const enrolledMemberId = await getGroupMemberIdByCourseAndProfile(pathCourseId, learner.id);
       if (enrolledMemberId !== data.studentId) return forbidden(c);
 
-      if (actor.authenticated && actor.role === 'TUTOR' && !(await isAllocatedTutor(actor, learner.id))) {
+      if (actor.authenticated && actor.role === 'TUTOR' && !(await isAllocatedTutor(actor, learner.id, pathCourseId))) {
         return forbidden(c);
       }
 

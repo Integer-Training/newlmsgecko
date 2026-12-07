@@ -54,7 +54,8 @@ export async function recordResult(
   }
 
   const allowed =
-    actor.role === 'ADMIN' || (actor.role === 'TUTOR' && (await isAllocatedTutor(actor, submission.learnerId)));
+    actor.role === 'ADMIN' ||
+    (actor.role === 'TUTOR' && (await isAllocatedTutor(actor, submission.learnerId, submission.courseId)));
   if (!allowed) {
     throw new AppError('Only an allocated tutor or an admin can record a result', ErrorCodes.FORBIDDEN, 403);
   }

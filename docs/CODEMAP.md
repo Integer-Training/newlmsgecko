@@ -257,3 +257,25 @@ themselves must be removed/disabled.
 4. **Media worker crash**: `ffmpegProbeLuma` missing export (see §8).
 5. **`apps/docs` needs Node ≥22.12** while the repo pins Node 20 — docs site won't build in our
    toolchain (we don't deploy it).
+
+## 12. Manage courses — per-learner courses, tutor per course (2026-12-01)
+
+Access rules: `ACCESS.md` §8.1–8.3. New / notable files:
+
+| Path | Role |
+|---|---|
+| `packages/db/src/migrations/0044_allocation_course_scope.sql` (+ `meta/0044_snapshot.json`, journal) | additive: `tutor_allocation.scoped`, `tutor_allocation_course`, role 5 `WITHDRAWN` |
+| `packages/db/src/queries/allocation/allocation.ts` | scope primitives (`getTutorCourseScope`, `getTutorScopesForLearners`, course-aware `isTutorAllocatedToLearner` / `listTutorsForLearner`), tutor-link + membership + course-team helpers used by the admin service (`setTutorScopeForLearnerTx`, `excludeCourseFromOtherLinksTx`, `canonicaliseLearnerLinksTx`, `withdrawCourseMembershipTx` / `reenrolCourseMembershipTx`, `addTutorToCourseTeamTx`) |
+| `packages/utils/src/validation/coursework/allocation.ts`, `src/auth/audit.ts`, `src/constants/roles.ts` | Zod schemas (`ZSetLearnerCourses`, `ZCourseTeamAdd`, `ZLearnerEnrolments`), audit names, `ROLE.WITHDRAWN` |
+| `apps/api/src/services/organization/learner-courses.ts` | the admin service: view, declarative save (`applyLearnerCourses`), create-learner enrolment (`enrolNewLearner`), `addTutorToCourseTeam` |
+| `apps/api/src/routes/organization/management.ts` | `GET/PUT /learners/:memberId/courses`, `POST /courses/:courseId/team`, multi-course `POST /learners`, `GET /options` (`teamTutorIds`) |
+| `apps/api/src/services/caseload/tutor-scope.ts` | pure scope helpers shared by caseload, progression, admin overview |
+| `apps/api/src/services/comms/tutor-courses.ts` | `coursesCoveredByLink` — the `courses[]` label on tutor/learner pickers and the learner dashboard |
+| `apps/api/src/middlewares/guards/ownership.ts` | `isAllocatedTutor(actor, learner, courseId?)`, `canReadCoursework` (submission's course) |
+| `apps/api/src/middlewares/course-member.ts`, `services/course/{invite,people}.ts` | withdrawn-learner refusal / People exclusion |
+| `apps/dashboard/src/lib/features/learner-management/components/manage-learner-courses-dialog.svelte` (+ `course-tutor-row.svelte`) | the Manage courses dialog |
+
+Tests (all mock the db — no database): `apps/api/src/__tests__/authz/_support/allocation-fake.ts` (in-memory scope
+semantics) and `_support/learner-courses-fake.ts` (stateful membership + link + team model with rollback) back
+`allocation-course-scope.test.ts`, `allocation-course-scope-views.test.ts`, `learner-courses-service.test.ts`; plus
+`learner-courses-authz.test.ts` (routes), `withdrawn-learner.test.ts`, `hygiene/manage-courses-migration.test.ts`.
