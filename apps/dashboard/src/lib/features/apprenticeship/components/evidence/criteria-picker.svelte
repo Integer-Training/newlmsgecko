@@ -22,6 +22,12 @@
     idPrefix?: string;
     /** Show the "This learner is also on <other>. Map to its criteria too?" prompt (the evidence form, not the review). */
     pairPrompt?: boolean;
+    /** Fill the parent height (parent must be a flex column with a bounded height); on lg the list scrolls instead of being capped. */
+    fill?: boolean;
+    /** Show a Clear button next to the selected count. */
+    clearable?: boolean;
+    /** Wrap long unit titles (two lines) instead of truncating them. */
+    wrapTitles?: boolean;
   }
   let {
     tree: fullTree,
@@ -29,7 +35,10 @@
     metIds = null,
     disabled = false,
     idPrefix = 'crit',
-    pairPrompt = true
+    pairPrompt = true,
+    fill = false,
+    clearable = false,
+    wrapTitles = false
   }: Props = $props();
 
   // A withdrawn qualification offers no criteria for NEW mappings: only the ones already ticked stay visible (so an
@@ -139,13 +148,13 @@
   }
 </script>
 
-<div class="space-y-2">
+<div class={fill ? 'flex min-h-0 flex-1 flex-col gap-2' : 'space-y-2'}>
   <div class="flex flex-wrap items-center gap-3">
     <Input
       type="search"
       placeholder="Search criteria or units"
       aria-label="Search criteria"
-      class="ui:max-w-xs"
+      class={fill ? 'ui:min-w-0 ui:max-w-full ui:flex-1' : 'ui:max-w-xs'}
       bind:value={search}
     />
     {#if metIds}
@@ -155,6 +164,18 @@
       </label>
     {/if}
     <span class="ml-auto text-sm text-(--muted-foreground)" aria-live="polite">{selected.length} selected</span>
+    {#if clearable}
+      <Button
+        type="button"
+        size="sm"
+        variant="ghost"
+        class={selected.length === 0 ? 'invisible' : ''}
+        disabled={disabled || selected.length === 0}
+        onclick={() => (selected = [])}
+      >
+        Clear
+      </Button>
+    {/if}
   </div>
 
   {#if tabbed}
@@ -190,7 +211,11 @@
     </div>
   {/if}
 
-  <div class="max-h-[22rem] overflow-y-auto rounded-md border">
+  <div
+    class={fill
+      ? 'rounded-md border lg:min-h-0 lg:flex-1 lg:overflow-y-auto'
+      : 'max-h-[22rem] overflow-y-auto rounded-md border'}
+  >
     {#if visible.length === 0}
       <p class="p-3 text-sm text-(--muted-foreground)">No criteria match.</p>
     {/if}
@@ -215,7 +240,9 @@
             />
             <button
               type="button"
-              class="flex min-w-0 flex-1 items-center gap-1 text-left text-sm font-medium"
+              class="flex min-w-0 flex-1 gap-1 text-left text-sm font-medium {wrapTitles
+                ? 'items-start'
+                : 'items-center'}"
               aria-expanded={isOpen}
               aria-controls="{idPrefix}-{unit.id}"
               onclick={() => toggleOpen(unit.id)}
@@ -224,7 +251,9 @@
                   size={16}
                   class="shrink-0"
                 />{/if}
-              <span class="truncate">{unit.code ? `${unit.code} · ` : ''}{unit.title}</span>
+              <span class={wrapTitles ? 'line-clamp-2 min-w-0 break-words' : 'truncate'}
+                >{unit.code ? `${unit.code} · ` : ''}{unit.title}</span
+              >
             </button>
             <span class="text-xs text-(--muted-foreground)">{ticked}/{ids.length}</span>
           </div>

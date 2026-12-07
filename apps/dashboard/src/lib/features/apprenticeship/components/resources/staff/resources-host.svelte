@@ -4,7 +4,6 @@
   import { resourcesAdminApi } from '../../../api/resources-admin.svelte';
   import ConfirmDeleteDialog from '../../programme/confirm-delete-dialog.svelte';
   import ResourceDialog from './resource-dialog.svelte';
-  import BulkAddDialog from './bulk-add-dialog.svelte';
   import ReplaceDialog from './replace-dialog.svelte';
   import MoveDialog from './move-dialog.svelte';
   import ResourceViewer from '../learner/resource-viewer.svelte';
@@ -67,11 +66,6 @@
   {programmeId}
   resource={d?.mode === 'edit' ? d.resource : null}
   unitId={d?.mode === 'add' ? d.unitId : null}
-/>
-<BulkAddDialog
-  bind:open={() => d?.mode === 'bulk', close}
-  {programmeId}
-  unitId={d?.mode === 'bulk' ? d.unitId : null}
 />
 {#if d?.mode === 'replace'}
   <ReplaceDialog bind:open={() => true, close} {programmeId} resource={d.resource} />

@@ -4,9 +4,11 @@
   import * as Page from '@cio/ui/base/page';
   import { Button } from '@cio/ui/base/button';
   import { Spinner } from '@cio/ui/base/spinner';
+  import FilePlusIcon from '@lucide/svelte/icons/file-plus';
   import UploadIcon from '@lucide/svelte/icons/upload';
   import ArrowLeftIcon from '@lucide/svelte/icons/arrow-left';
   import { currentOrg } from '$lib/utils/store/org';
+  import { resourcesAdminApi } from '$features/apprenticeship/api/resources-admin.svelte';
   import { programmesApi } from '$features/apprenticeship/api/programmes.svelte';
   import ProgrammeHeader from '$features/apprenticeship/components/programme/programme-header.svelte';
   import QualificationSection from '$features/apprenticeship/components/programme/qualification-section.svelte';
@@ -53,9 +55,16 @@
       </Page.Subtitle>
     </Page.HeaderContent>
     <Page.Action>
-      <div class="flex items-center gap-2">
+      <div class="flex flex-wrap items-center gap-2">
         <Button variant="outline" href="/org/{$currentOrg.siteName}/apprenticeships/programmes">
           <ArrowLeftIcon class="size-4" /> All programmes
+        </Button>
+        <Button
+          variant="outline"
+          disabled={!tree}
+          onclick={() => (resourcesAdminApi.dialog = { mode: 'add', unitId: null })}
+        >
+          <FilePlusIcon class="size-4" /> Add resource
         </Button>
         <Button onclick={() => (showImport = true)} disabled={!tree}>
           <UploadIcon class="size-4" /> Import

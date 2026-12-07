@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick, untrack } from 'svelte';
   import { Button } from '@cio/ui/base/button';
   import { Checkbox } from '@cio/ui/base/checkbox';
   import { Skeleton } from '@cio/ui/base/skeleton';
@@ -21,6 +22,21 @@
   const isGeneral = $derived(variant === 'general');
   let expanded = $state(false);
   let dragId = $state<string | null>(null);
+  let sectionEl = $state<HTMLElement | null>(null);
+  let highlightIds = $state<string[]>([]);
+
+  // After an add (the dialog sets api.justAdded): open this section, scroll to it and flash the new rows.
+  $effect(() => {
+    const j = api.justAdded;
+    if (!j || j.unitId !== unitId) return;
+    untrack(() => {
+      expanded = true;
+      highlightIds = j.ids;
+      api.justAdded = null;
+      tick().then(() => sectionEl?.scrollIntoView({ behavior: 'smooth', block: 'nearest' }));
+      setTimeout(() => (highlightIds = []), 2500);
+    });
+  });
 
   const visible = $derived(api.scope(unitId));
   const activeCount = $derived(api.activeCount(unitId));
@@ -59,6 +75,7 @@
 </script>
 
 <section
+  bind:this={sectionEl}
   aria-label={isGeneral ? 'General resources' : 'Unit resources'}
   class={isGeneral ? 'rounded-md border bg-(--background)' : 'border-t'}
 >
@@ -82,12 +99,9 @@
         Resources ({activeCount})
       </button>
     {/if}
-    {#if show}
-      <Button size="sm" variant="outline" onclick={() => (api.dialog = { mode: 'bulk', unitId })}>Add several</Button>
-      <Button size="sm" onclick={() => (api.dialog = { mode: 'add', unitId })}>
-        <PlusIcon class="size-4" /> Add resource
-      </Button>
-    {/if}
+    <Button size="sm" onclick={() => (api.dialog = { mode: 'add', unitId })}>
+      <PlusIcon class="size-4" /> Add resource
+    </Button>
   </div>
 
   {#if show}
@@ -112,11 +126,18 @@
           </label>
         {/if}
         {#if visible.length === 0}
-          <p class="rounded-md border border-dashed px-3 py-5 text-center text-sm text-(--muted-foreground)">
-            {isGeneral
-              ? 'No general resources yet. Add a PDF or Word file for learners to read, or a workbook to complete.'
-              : 'No resources for this unit yet.'}
-          </p>
+          <div
+            class="flex flex-col items-center gap-3 rounded-md border border-dashed px-3 py-6 text-center text-sm text-(--muted-foreground)"
+          >
+            <p>
+              {isGeneral
+                ? 'No general resources yet. Add a PDF or Word file for learners to read, or a workbook to complete.'
+                : 'No resources for this unit yet. Add a PDF, Word file or workbook.'}
+            </p>
+            <Button size="sm" variant="outline" onclick={() => (api.dialog = { mode: 'add', unitId })}>
+              <PlusIcon class="size-4" /> Add resource
+            </Button>
+          </div>
         {:else}
           <ul class="space-y-2">
             {#each visible as r, i (r.id)}
@@ -125,6 +146,7 @@
                 index={i}
                 total={visible.filter((v) => v.status === 'ACTIVE').length}
                 dragging={dragId === r.id}
+                highlight={highlightIds.includes(r.id)}
                 onmove={(dir) => move(i, dir)}
                 ondragstart={() => (dragId = r.id)}
                 ondragend={() => (dragId = null)}

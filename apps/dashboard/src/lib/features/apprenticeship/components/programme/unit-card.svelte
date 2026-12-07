@@ -9,9 +9,11 @@
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
   import PencilIcon from '@lucide/svelte/icons/pencil';
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
+  import FilePlusIcon from '@lucide/svelte/icons/file-plus';
   import PlusIcon from '@lucide/svelte/icons/plus';
   import CheckIcon from '@lucide/svelte/icons/check';
   import XIcon from '@lucide/svelte/icons/x';
+  import { resourcesAdminApi } from '$features/apprenticeship/api/resources-admin.svelte';
   import { snackbar } from '$features/ui/snackbar/store';
   import { programmesApi, type Criterion, type Unit } from '$features/apprenticeship/api/programmes.svelte';
   import { APPR_STANDARD_GROUPS } from '@cio/utils/constants/apprenticeship';
@@ -36,6 +38,12 @@
   const groupHint = $derived(isStandard ? `Group (${APPR_STANDARD_GROUPS.join(' / ')})` : 'Group');
 
   let expanded = $state(false);
+  const resourceCount = $derived(resourcesAdminApi.activeCount(unit.id));
+
+  // A resource was just added to this unit: open the card so its resource list (and the new row) is visible.
+  $effect(() => {
+    if (resourcesAdminApi.justAdded?.unitId === unit.id) expanded = true;
+  });
   let editingUnit = $state(false);
   let unitCode = $state('');
   let unitTitle = $state('');
@@ -282,6 +290,16 @@
           <span class="shrink-0 text-xs text-(--muted-foreground)">GLH {unit.glh} h</span>
         {/if}
       </button>
+      {#if resourceCount > 0}
+        <button
+          type="button"
+          class="shrink-0 rounded-full border px-2 py-0.5 text-xs text-(--muted-foreground) hover:bg-(--muted)"
+          title="Show resources"
+          onclick={() => (expanded = true)}
+        >
+          {resourceCount} resource{resourceCount === 1 ? '' : 's'}
+        </button>
+      {/if}
       <div class="flex items-center gap-1">
         <Button
           size="icon-sm"
@@ -301,13 +319,28 @@
         >
           <ArrowDownIcon class="size-4" />
         </Button>
-        <Button size="icon-sm" variant="ghost" aria-label="Add criterion" onclick={startAdd}>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Add resource to {unit.title}"
+          title="Add resource"
+          onclick={() => (resourcesAdminApi.dialog = { mode: 'add', unitId: unit.id })}
+        >
+          <FilePlusIcon class="size-4" />
+        </Button>
+        <Button size="icon-sm" variant="ghost" aria-label="Add criterion" title="Add criterion" onclick={startAdd}>
           <PlusIcon class="size-4" />
         </Button>
-        <Button size="icon-sm" variant="ghost" aria-label="Edit unit" onclick={startEditUnit}>
+        <Button size="icon-sm" variant="ghost" aria-label="Edit unit" title="Edit unit" onclick={startEditUnit}>
           <PencilIcon class="size-4" />
         </Button>
-        <Button size="icon-sm" variant="ghost" aria-label="Delete unit" onclick={() => askDelete({ kind: 'unit' })}>
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          aria-label="Delete unit"
+          title="Delete unit"
+          onclick={() => askDelete({ kind: 'unit' })}
+        >
           <Trash2Icon class="size-4" />
         </Button>
       </div>

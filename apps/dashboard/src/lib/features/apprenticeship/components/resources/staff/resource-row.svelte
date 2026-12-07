@@ -15,12 +15,23 @@
     index: number;
     total: number;
     dragging?: boolean;
+    highlight?: boolean;
     onmove: (dir: -1 | 1) => void;
     ondragstart: () => void;
     ondragend: () => void;
     ondropped: () => void;
   }
-  let { resource: r, index, total, dragging = false, onmove, ondragstart, ondragend, ondropped }: Props = $props();
+  let {
+    resource: r,
+    index,
+    total,
+    dragging = false,
+    highlight = false,
+    onmove,
+    ondragstart,
+    ondragend,
+    ondropped
+  }: Props = $props();
 
   const archived = $derived(r.status === 'ARCHIVED');
   const busy = $derived(resourcesAdminApi.busy.includes(r.id));
@@ -32,7 +43,7 @@
 <li
   class="flex items-start gap-2 rounded-md border bg-(--background) p-2 {archived ? 'opacity-70' : ''} {dragging
     ? 'ring-2 ring-(--primary)'
-    : ''}"
+    : ''} transition-shadow duration-700 {highlight ? 'bg-(--primary)/5 ring-2 ring-(--primary)' : ''}"
   draggable={!archived && !busy}
   ondragstart={(e) => {
     e.dataTransfer?.setData('text/plain', r.id);

@@ -72,7 +72,6 @@ export interface ResourceWriteBody {
 /** The dialog the host should show. `unitId` pre-selects the unit for an add. */
 export type ResourceDialogState =
   | { mode: 'add'; unitId: string | null }
-  | { mode: 'bulk'; unitId: string | null }
   | { mode: 'edit'; resource: ResourceItem }
   | { mode: 'replace'; resource: ResourceItem }
   | { mode: 'move'; resource: ResourceItem }
@@ -89,6 +88,8 @@ class ResourcesAdminApi {
   error = $state<string | null>(null);
   showArchived = $state(false);
   dialog = $state<ResourceDialogState>(null);
+  /** Set by the add dialog after a successful add; the matching section expands, scrolls and highlights, then clears it. */
+  justAdded = $state<{ unitId: string | null; ids: string[] } | null>(null);
   /** Ids of resources with an action in flight (disables their row). */
   busy = $state<string[]>([]);
 
