@@ -159,6 +159,7 @@
               name={store.data.learner.name}
               subject={`${$currentOrg.name} — ${store.data.learner.name}`}
               compact
+              labelled
             />
           </span>
         </Page.Subtitle>

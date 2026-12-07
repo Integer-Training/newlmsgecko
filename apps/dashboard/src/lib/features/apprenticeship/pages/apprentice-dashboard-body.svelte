@@ -352,6 +352,7 @@
                         name={t.name ?? 'your tutor'}
                         subject={`Question from ${d?.learner.name || 'an apprentice'}`}
                         compact
+                        labelled
                       />
                     </div>
                   </div>
