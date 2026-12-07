@@ -2,6 +2,7 @@ import axios from 'axios';
 import { classroomio, getRequestBaseUrl } from '$lib/utils/services/api';
 import { snackbar } from '$features/ui/snackbar/store';
 import { call, type CallResult } from './call';
+import { uploadFailureText } from '../utils/upload';
 import {
   apprResourceMimeForFile,
   type ApprResourceKind,
@@ -184,8 +185,8 @@ class ResourcesAdminApi {
           if (e.total) opts.onProgress?.(Math.round((e.loaded / e.total) * 100));
         }
       });
-    } catch {
-      return { ok: false, error: `Uploading ${file.name} failed. Please try again.` };
+    } catch (error) {
+      return { ok: false, error: uploadFailureText(error, file.name) };
     }
     opts.onProgress?.(100);
     return {

@@ -2,6 +2,7 @@ import axios from 'axios';
 import { classroomio } from '$lib/utils/services/api';
 import { snackbar } from '$features/ui/snackbar/store';
 import { call, type CallResult } from './call';
+import { resolveUploadType, uploadFailureText } from '../utils/upload';
 import type { ApprProgrammeType } from '@cio/utils/constants/apprenticeship';
 import type { ProgressSummary, TutorsInput } from './enrolments.svelte';
 import { createInflight } from '../stores/portfolio-cache';
@@ -338,7 +339,7 @@ class EvidenceApi {
           files: files.map((f) => ({
             name: f.name,
             size: f.size,
-            type: f.type || 'application/octet-stream'
+            type: resolveUploadType(f.name, f.type)
           }))
         }
       })
@@ -348,13 +349,13 @@ class EvidenceApi {
       const uploaded: UploadedFile[] = [];
       for (let i = 0; i < files.length; i++) {
         const target = presign.data.files[i];
-        const type = files[i].type || 'application/octet-stream';
+        const type = resolveUploadType(files[i].name, files[i].type);
         await axios.put(target.uploadUrl, files[i], { headers: { 'Content-Type': type } });
         uploaded.push({ key: target.key, name: files[i].name, size: files[i].size, type });
       }
       return { ok: true, data: { evidenceId: presign.data.evidenceId, files: uploaded } };
-    } catch {
-      return { ok: false, error: 'The upload failed. Please try again.' };
+    } catch (error) {
+      return { ok: false, error: uploadFailureText(error) };
     }
   }
 

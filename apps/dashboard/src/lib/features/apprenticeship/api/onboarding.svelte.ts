@@ -2,6 +2,7 @@ import axios from 'axios';
 import { classroomio } from '$lib/utils/services/api';
 import { snackbar } from '$features/ui/snackbar/store';
 import { call, type CallResult } from './call';
+import { resolveUploadType, uploadFailureText } from '../utils/upload';
 import { createDedupedLoader } from './dedupe';
 
 // Gecko Apprenticeships — client for onboarding documents (photo ID, NI proof…). Shapes mirror
@@ -107,7 +108,7 @@ class ApprOnboardingApi {
         param: { id: enrolmentId },
         json: {
           docTypeId,
-          files: files.map((f) => ({ name: f.name, size: f.size, type: f.type || 'application/octet-stream' }))
+          files: files.map((f) => ({ name: f.name, size: f.size, type: resolveUploadType(f.name, f.type) }))
         }
       })
     );
@@ -116,13 +117,13 @@ class ApprOnboardingApi {
       const uploaded: OnboardingFile[] = [];
       for (let i = 0; i < files.length; i++) {
         const target = presign.data.files[i];
-        const type = files[i].type || 'application/octet-stream';
+        const type = resolveUploadType(files[i].name, files[i].type);
         await axios.put(target.uploadUrl, files[i], { headers: { 'Content-Type': type } });
         uploaded.push({ key: target.key, name: files[i].name, size: files[i].size, type });
       }
       return { ok: true, data: uploaded };
-    } catch {
-      return { ok: false, error: 'The upload failed. Please try again.' };
+    } catch (error) {
+      return { ok: false, error: uploadFailureText(error) };
     }
   }
 
