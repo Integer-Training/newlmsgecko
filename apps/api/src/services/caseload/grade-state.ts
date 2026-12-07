@@ -1,6 +1,6 @@
 import { isPassingResult } from '@cio/utils/constants';
 
-// PearlLMS — pure per-assessment grading state for the tutor submissions grid (kept free of DB/env imports so it is
+// Pure per-assessment grading state for the tutor submissions grid (kept free of DB/env imports so it is
 // unit-testable). Mirrors marking.ts recordResult: drafts and finals share ONE version sequence per (learner, lesson,
 // assessmentKey); only the latest version OF THE SAME TYPE is markable; one result per version; a draft gets
 // feedback only (resultKind 'draft'), a final gets a verdict (resultKind 'verdict').
