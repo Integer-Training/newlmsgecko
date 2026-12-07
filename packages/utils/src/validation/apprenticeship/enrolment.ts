@@ -5,7 +5,8 @@ import {
   APPR_NOTE_KINDS,
   APPR_NOTE_MAX,
   APPR_PROGRAMME_TYPES,
-  APPR_PROGRESS_STATUSES
+  APPR_PROGRESS_STATUSES,
+  APPR_UPLOAD_MAX_BYTES
 } from '../../constants/apprenticeship';
 import { toDayNumber } from '../../functions/apprenticeship-progress';
 
@@ -226,7 +227,13 @@ export const ZEvidencePresign = z.object({
   /** Omit for new evidence (the server issues the id); pass the existing id when adding files to it. */
   evidenceId: z.uuid().optional(),
   files: z
-    .array(z.object({ name: trimmed(255), size: z.number().int().min(0).optional(), type: trimmed(150) }))
+    .array(
+      z.object({
+        name: trimmed(255),
+        size: z.number().int().min(0).max(APPR_UPLOAD_MAX_BYTES).optional(),
+        type: trimmed(150)
+      })
+    )
     .min(1)
     .max(20)
 });

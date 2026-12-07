@@ -336,3 +336,9 @@ export const APPR_RESOURCE_LEARNER_STATUSES = [
   'ACCEPTED'
 ] as const;
 export type ApprResourceLearnerStatus = (typeof APPR_RESOURCE_LEARNER_STATUSES)[number];
+
+/**
+ * Declared-size ceiling for any single apprenticeship presigned upload (evidence, resources). The browser PUTs straight to
+ * storage so the server never buffers the body; this only stops an absurd declared size being presigned. 512 MiB.
+ */
+export const APPR_UPLOAD_MAX_BYTES = 512 * 1024 * 1024;

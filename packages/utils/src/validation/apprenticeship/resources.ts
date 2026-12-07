@@ -3,7 +3,8 @@ import {
   APPR_RESOURCE_DESCRIPTION_MAX,
   APPR_RESOURCE_KINDS,
   APPR_RESOURCE_STATUSES,
-  APPR_RESOURCE_TITLE_MAX
+  APPR_RESOURCE_TITLE_MAX,
+  APPR_UPLOAD_MAX_BYTES
 } from '../../constants/apprenticeship';
 
 /**
@@ -21,7 +22,7 @@ export const ZProgrammeResourceParam = z.object({ id: z.uuid() });
 export const ZResourceFile = z.object({
   key: z.string().trim().min(1).max(1024),
   name: z.string().trim().min(1).max(255),
-  size: z.number().int().min(0),
+  size: z.number().int().min(0).max(APPR_UPLOAD_MAX_BYTES),
   type: z.string().trim().min(1).max(150)
 });
 export type ResourceFileInput = z.infer<typeof ZResourceFile>;
@@ -76,7 +77,7 @@ export const ZResourcePresign = z.object({
     .array(
       z.object({
         name: z.string().trim().min(1).max(255),
-        size: z.number().int().min(0).optional(),
+        size: z.number().int().min(0).max(APPR_UPLOAD_MAX_BYTES).optional(),
         type: z.string().trim().min(1).max(150)
       })
     )
