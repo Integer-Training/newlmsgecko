@@ -95,3 +95,9 @@ export function isAuthFailureStatus(status: number | undefined | null): boolean 
   if (status == null) return false;
   return status >= 400 && status < 500 && status !== 408 && status !== 429;
 }
+
+/**
+ * Shown on the sign-in page when the sign-in is blocked with a 429: either the per-account/IP failed-attempt throttle
+ * (30 failed attempts / 15 min, packages/db/src/auth/login-throttle.ts) or the per-IP auth request bucket.
+ */
+export const SIGN_IN_RATE_LIMIT_MESSAGE = 'Too many sign-in attempts. Please wait a few minutes and try again.';

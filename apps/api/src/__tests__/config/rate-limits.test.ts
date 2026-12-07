@@ -12,8 +12,8 @@ import {
 // PearlLMS Phase-10 HP/SA-4 + O3 — lock the owner-confirmed rate-limit values so a future edit can't silently
 // loosen them. Login/reset feed better-auth (seconds); upload + unauth surfaces feed the api limiter (ms).
 describe('security rate-limit config (HP/SA-4, O3)', () => {
-  it('login: 10 attempts / 15 minutes (seconds window for better-auth)', () => {
-    expect(LOGIN_RATE_LIMIT).toEqual({ window: 15 * 60, max: 10 });
+  it('login: 30 FAILED attempts / 15 minutes per IP (seconds window; failure-only throttle in packages/db/src/auth/login-throttle.ts)', () => {
+    expect(LOGIN_RATE_LIMIT).toEqual({ window: 15 * 60, max: 30 });
   });
 
   it('password reset: 5 / hour (seconds window for better-auth)', () => {

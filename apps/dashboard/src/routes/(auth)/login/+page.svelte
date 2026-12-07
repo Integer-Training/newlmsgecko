@@ -10,6 +10,7 @@
   import { capturePosthogEvent } from '$lib/utils/services/posthog';
   import { globalStore } from '$lib/utils/store/app';
   import { safeRedirect } from '$lib/utils/functions/routes/needsPasswordChange';
+  import { SIGN_IN_RATE_LIMIT_MESSAGE } from '$lib/utils/services/api/rate-limit';
   import * as Field from '@cio/ui/base/field';
   import { Input } from '@cio/ui/base/input';
   import { Password } from '@cio/ui/custom/password';
@@ -58,6 +59,11 @@
     }
   });
 
+  // Drop a field's validation error as soon as the learner edits it.
+  $effect(() => {
+    if (fields.password) errors.password = '';
+  });
+
   async function handleSsoLogin() {
     const url = buildSsoRedirectUrl(ssoState.redirectUrl);
 
@@ -82,8 +88,11 @@
     const validationRes = authValidation(fields);
     console.log('validationRes', validationRes);
 
+    // Start each attempt clean so corrected fields don't keep showing their old error.
+    errors = Object.assign({}, LOGIN_FIELDS, validationRes);
+    submitError = undefined;
+
     if (Object.keys(validationRes).length) {
-      errors = Object.assign(errors, validationRes);
       return;
     }
 
@@ -118,8 +127,9 @@
 
       if (error) throw error;
     } catch (error) {
-      const err = error as { error_description?: string; message?: string };
-      submitError = err?.error_description ?? err?.message ?? '';
+      const err = error as { error_description?: string; message?: string; status?: number };
+      // A blocked sign-in (429) must read as a plain instruction, not a raw server string.
+      submitError = err?.status === 429 ? SIGN_IN_RATE_LIMIT_MESSAGE : (err?.error_description ?? err?.message ?? '');
       loading = false;
     }
   }

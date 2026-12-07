@@ -9,6 +9,7 @@ import {
 } from '$lib/utils/store/org';
 import { defaultProfileState, defaultUserState, profile, user } from '$lib/utils/store/user';
 
+import { fetchAccountWithRetry } from './account-fetch';
 import type { AccountResponse, AccountSuccess } from './types';
 import { type AppOrgParams } from './resolve-app-org-params';
 import type { PendingOrgInvite } from '$features/lms/utils/types';
@@ -24,7 +25,6 @@ import { isOrgStudent, globalStore } from '$lib/utils/store/app';
 import { isPublicRoute } from '$lib/utils/functions/routes/isPublicRoute';
 import { homeForRole } from '$lib/utils/functions/routes/homeForRole';
 import { needsPasswordChange, changePasswordUrl, safeRedirect } from '$lib/utils/functions/routes/needsPasswordChange';
-import { isAuthFailureStatus } from '$lib/utils/services/api/rate-limit';
 import { readImpersonatingName } from '$lib/utils/functions/impersonation';
 import { licenseApi } from '$features/license/api/license.svelte';
 import { logout } from '$lib/utils/functions/logout';
@@ -171,42 +171,19 @@ class AppInitApi extends BaseApi {
   }
 
   private async fetchAccountData(): Promise<AccountSuccess | undefined> {
-    // Only a real "not signed in" (401/403) logs the user out. A rate limit (429), server error or network blip must
-    // NOT: logging out on those caused a tight loop (account 429 → sign-out 429 → session survives → login page →
-    // account again, ~3 req/s) that kept the whole office IP rate-limited. Those wait and retry with backoff instead.
-    const BACKOFF_MS = [5_000, 10_000, 20_000];
-    for (let attempt = 0; ; attempt++) {
-      let status: number | undefined;
-      try {
-        const response = await classroomio.account.$get();
-        status = response.status;
-        if (response.status === 429 || response.status >= 500) throw Object.assign(new Error('retry'), { status });
-        const result = (await response.json()) as AccountResponse;
+    const outcome = await fetchAccountWithRetry<AccountSuccess>(async () => {
+      const response = await classroomio.account.$get();
+      // A non-JSON body (e.g. a proxy error page) has no usable body; the status alone decides retry vs sign-out.
+      const body = (await response.json().catch(() => null)) as AccountResponse;
+      return { status: response.status, body };
+    });
 
-        if (!result?.success) {
-          this.error = JSON.stringify(result);
-          logout();
-          return undefined;
-        }
+    if (outcome.kind === 'ok') return outcome.result;
 
-        return result;
-      } catch (error) {
-        status = status ?? (error as { status?: number } | null)?.status;
-        // Any other 4xx keeps the old behaviour (log out); 408 (timeout), 429, 5xx and 0/network errors are retried.
-        const authFailure = isAuthFailureStatus(status);
-        console.error('Error fetching account:', error);
-        if (authFailure) {
-          this.error = error instanceof Error ? error.message : 'Error fetching account';
-          logout();
-          return undefined;
-        }
-        if (attempt >= BACKOFF_MS.length) {
-          this.error = 'We could not load your account. Please refresh the page in a moment.';
-          return undefined;
-        }
-        await new Promise((r) => setTimeout(r, BACKOFF_MS[attempt]));
-      }
-    }
+    this.error = outcome.detail;
+    // Only a definite auth rejection ends the session; a flaky network or 5xx must not log the learner out.
+    if (outcome.kind === 'unauthenticated') logout();
+    return undefined;
   }
 
   private showPendingOrgInvite(pendingInvite: PendingOrgInvite) {
