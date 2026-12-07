@@ -5,6 +5,7 @@
   import * as Page from '@cio/ui/base/page';
   import * as Select from '@cio/ui/base/select';
   import * as Table from '@cio/ui/base/table';
+  import * as DropdownMenu from '@cio/ui/base/dropdown-menu';
   import { Button } from '@cio/ui/base/button';
   import { Skeleton } from '@cio/ui/base/skeleton';
   import { Search } from '@cio/ui/custom/search';
@@ -24,6 +25,7 @@
   import StatusChip from '../components/shared/status-chip.svelte';
   import StageChip from '../components/shared/stage-chip.svelte';
   import TutorCell from '../components/shared/tutor-cell.svelte';
+  import RowMenu from '../components/shared/row-menu.svelte';
   import { fmtDate, fmtMinutes, fmtPct, STATUS_LABEL } from '../components/shared/format';
 
   // Gecko Apprenticeships — the learners table. One row per enrolment: qualification progress against where the
@@ -240,7 +242,7 @@
   <title>Apprenticeship learners — {$currentOrg.name}</title>
 </svelte:head>
 
-{#snippet learnerCell(r: EnrolmentRow)}
+{#snippet learnerCell(r: EnrolmentRow, inTable = false)}
   <div class="min-w-0">
     <p class="flex flex-wrap items-center gap-1.5 font-medium">
       {r.learner.name}
@@ -253,7 +255,14 @@
       {/if}
     </p>
     {#if r.learner.email}
-      <p class="text-xs break-all text-(--muted-foreground)">{r.learner.email}</p>
+      <p class="max-w-[14rem] truncate text-xs text-(--muted-foreground)" title={r.learner.email}>{r.learner.email}</p>
+    {/if}
+    {#if inTable}
+      <!-- Narrow screens hide the Status / Tutor columns; they show here instead so nothing is lost. -->
+      <div class="mt-1 flex flex-wrap items-center gap-1.5 xl:hidden">
+        <StatusChip status={r.status} />
+      </div>
+      <div class="mt-1 2xl:hidden"><TutorCell tutors={r.tutors} /></div>
     {/if}
   </div>
 {/snippet}
@@ -629,17 +638,19 @@
           <Table.Root>
             <Table.Header>
               <Table.Row>
-                <Table.Head>Learner</Table.Head>
-                <Table.Head class="min-w-48">Programme</Table.Head>
-                <Table.Head class="min-w-56">Progress</Table.Head>
-                <Table.Head class="min-w-44">Off-the-job</Table.Head>
-                <Table.Head>Status</Table.Head>
-                <Table.Head>Tutor</Table.Head>
+                <Table.Head class="min-w-[10rem]">Learner</Table.Head>
+                <Table.Head class="min-w-40">Programme</Table.Head>
+                <Table.Head class="min-w-40">Progress</Table.Head>
+                <Table.Head class="hidden min-w-36 lg:table-cell">Off-the-job</Table.Head>
+                <Table.Head class="hidden xl:table-cell">Status</Table.Head>
+                <Table.Head class="hidden 2xl:table-cell">Tutor</Table.Head>
                 <Table.Head class="text-right">To mark</Table.Head>
                 {#each COLUMNS.filter(([k]) => has(k)) as [k, label] (k)}
                   <Table.Head>{label}</Table.Head>
                 {/each}
-                <Table.Head><span class="sr-only">Actions</span></Table.Head>
+                <Table.Head class="ui:sticky ui:right-0 ui:z-20 ui:bg-card"
+                  ><span class="sr-only">Actions</span></Table.Head
+                >
               </Table.Row>
             </Table.Header>
             <Table.Body>
@@ -651,26 +662,47 @@
                   onclick={() => open(r.id)}
                   onkeydown={(e: KeyboardEvent) => rowKey(e, r.id)}
                 >
-                  <Table.Cell>{@render learnerCell(r)}</Table.Cell>
+                  <Table.Cell>{@render learnerCell(r, true)}</Table.Cell>
                   <Table.Cell>{@render programmeCell(r)}</Table.Cell>
                   <Table.Cell>{@render progressCell(r)}</Table.Cell>
-                  <Table.Cell>{@render otjCell(r)}</Table.Cell>
-                  <Table.Cell><StatusChip status={r.status} /></Table.Cell>
-                  <Table.Cell><TutorCell tutors={r.tutors} /></Table.Cell>
+                  <Table.Cell class="hidden lg:table-cell">{@render otjCell(r)}</Table.Cell>
+                  <Table.Cell class="hidden xl:table-cell"><StatusChip status={r.status} /></Table.Cell>
+                  <Table.Cell class="hidden max-w-[10rem] truncate 2xl:table-cell"
+                    ><TutorCell tutors={r.tutors} /></Table.Cell
+                  >
                   <Table.Cell class="text-right">{@render toMarkCell(r)}</Table.Cell>
                   {#each COLUMNS.filter(([k]) => has(k)) as [k] (k)}
                     <Table.Cell>{@render extraCell(r, k)}</Table.Cell>
                   {/each}
-                  <Table.Cell>
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      href="{base}/learners/{r.id}"
-                      aria-label="View {r.learner.name}"
-                      onclick={(e: MouseEvent) => e.stopPropagation()}
-                    >
-                      View
-                    </Button>
+                  <!-- One primary action + a more-actions menu, pinned right so it stays reachable. -->
+                  <Table.Cell
+                    class="ui:sticky ui:right-0 ui:z-10 ui:bg-card ui:shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)]"
+                  >
+                    <div class="flex items-center justify-end gap-1 whitespace-nowrap">
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        href="{base}/learners/{r.id}"
+                        aria-label="View {r.learner.name}"
+                        onclick={(e: MouseEvent) => e.stopPropagation()}
+                      >
+                        View
+                      </Button>
+                      <RowMenu label="More actions for {r.learner.name}">
+                        <DropdownMenu.Item onSelect={() => goto(`${base}/learners/${r.id}?tab=evidence`)}>
+                          Evidence
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item onSelect={() => goto(`${base}/learners/${r.id}?tab=tasks`)}>
+                          Tasks
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item onSelect={() => goto(`${base}/learners/${r.id}?tab=otj`)}>
+                          Off-the-job log
+                        </DropdownMenu.Item>
+                        <DropdownMenu.Item onSelect={() => goto(`${base}/learners/${r.id}?tab=reviews`)}>
+                          Progress reviews
+                        </DropdownMenu.Item>
+                      </RowMenu>
+                    </div>
                   </Table.Cell>
                 </Table.Row>
               {/each}

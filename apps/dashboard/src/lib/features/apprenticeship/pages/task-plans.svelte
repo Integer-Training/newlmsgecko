@@ -153,7 +153,9 @@
                 <Table.Head class="text-right">Tasks</Table.Head>
                 <Table.Head class="text-right">Assigned learners</Table.Head>
                 <Table.Head>Status</Table.Head>
-                <Table.Head class="text-right"><span class="sr-only">Actions</span></Table.Head>
+                <Table.Head class="ui:sticky ui:right-0 ui:z-20 ui:bg-card text-right"
+                  ><span class="sr-only">Actions</span></Table.Head
+                >
               </Table.Row>
             </Table.Header>
             <Table.Body>
@@ -172,7 +174,9 @@
                   <Table.Cell>
                     <Badge variant={p.status === 'ACTIVE' ? 'success' : 'secondary'}>{STATUS_LABELS[p.status]}</Badge>
                   </Table.Cell>
-                  <Table.Cell class="text-right">
+                  <Table.Cell
+                    class="ui:sticky ui:right-0 ui:z-10 ui:bg-card ui:shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)] text-right"
+                  >
                     <Button size="sm" variant="outline" href="{base}/{p.id}">Open</Button>
                   </Table.Cell>
                 </Table.Row>

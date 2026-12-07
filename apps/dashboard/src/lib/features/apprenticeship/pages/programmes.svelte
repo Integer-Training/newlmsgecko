@@ -6,6 +6,7 @@
   import { Button } from '@cio/ui/base/button';
   import { Spinner } from '@cio/ui/base/spinner';
   import * as Table from '@cio/ui/base/table';
+  import * as DropdownMenu from '@cio/ui/base/dropdown-menu';
   import * as Select from '@cio/ui/base/select';
   import { Search } from '@cio/ui/custom/search';
   import { Empty } from '@cio/ui/custom/empty';
@@ -19,6 +20,7 @@
     type ProgrammeRow,
     type ProgrammeStatus
   } from '$features/apprenticeship/api/programmes.svelte';
+  import RowMenu from '$features/apprenticeship/components/shared/row-menu.svelte';
   import ProgrammeTypeChip from '$features/apprenticeship/components/shared/programme-type-chip.svelte';
   import type { ApprProgrammeType } from '@cio/utils/constants/apprenticeship';
   import NewProgrammeDialog from '$features/apprenticeship/components/programme/new-programme-dialog.svelte';
@@ -196,15 +198,17 @@
                 <Table.Head>Programme</Table.Head>
                 <Table.Head>Type</Table.Head>
                 <Table.Head>Paired with</Table.Head>
-                <Table.Head>Reference</Table.Head>
-                <Table.Head>Awarding body</Table.Head>
-                <Table.Head>Level</Table.Head>
+                <Table.Head class="hidden 2xl:table-cell">Reference</Table.Head>
+                <Table.Head class="hidden 2xl:table-cell">Awarding body</Table.Head>
+                <Table.Head class="hidden xl:table-cell">Level</Table.Head>
                 <Table.Head>Status</Table.Head>
-                <Table.Head class="text-right">Units</Table.Head>
-                <Table.Head class="text-right">Criteria</Table.Head>
+                <Table.Head class="hidden text-right lg:table-cell">Units</Table.Head>
+                <Table.Head class="hidden text-right 2xl:table-cell">Criteria</Table.Head>
                 <Table.Head class="text-right">Learners</Table.Head>
-                <Table.Head class="text-right">Tutors</Table.Head>
-                <Table.Head class="text-right"><span class="sr-only">Actions</span></Table.Head>
+                <Table.Head class="hidden text-right xl:table-cell">Tutors</Table.Head>
+                <Table.Head class="ui:sticky ui:right-0 ui:z-20 ui:bg-card text-right"
+                  ><span class="sr-only">Actions</span></Table.Head
+                >
               </Table.Row>
             </Table.Header>
             <Table.Body>
@@ -231,34 +235,37 @@
                       —
                     {/if}
                   </Table.Cell>
-                  <Table.Cell>{p.reference ?? '—'}</Table.Cell>
-                  <Table.Cell class="break-words whitespace-normal!">{p.awardingBody ?? '—'}</Table.Cell>
-                  <Table.Cell>{p.level ?? '—'}</Table.Cell>
+                  <Table.Cell class="hidden max-w-[10rem] truncate 2xl:table-cell" title={p.reference ?? undefined}
+                    >{p.reference ?? '—'}</Table.Cell
+                  >
+                  <Table.Cell class="hidden break-words whitespace-normal! 2xl:table-cell"
+                    >{p.awardingBody ?? '—'}</Table.Cell
+                  >
+                  <Table.Cell class="hidden xl:table-cell">{p.level ?? '—'}</Table.Cell>
                   <Table.Cell>
                     <Badge variant={p.status === 'ACTIVE' ? 'success' : 'secondary'}>{STATUS_LABELS[p.status]}</Badge>
                   </Table.Cell>
-                  <Table.Cell class="text-right tabular-nums">{p.unitCount}</Table.Cell>
-                  <Table.Cell class="text-right tabular-nums">{p.criterionCount}</Table.Cell>
+                  <Table.Cell class="hidden text-right tabular-nums lg:table-cell">{p.unitCount}</Table.Cell>
+                  <Table.Cell class="hidden text-right tabular-nums 2xl:table-cell">{p.criterionCount}</Table.Cell>
                   <Table.Cell class="text-right tabular-nums">{p.learnerCount}</Table.Cell>
-                  <Table.Cell class="text-right tabular-nums" title={(p.tutorNames ?? []).join(', ')}
-                    >{p.tutorNames?.length ?? 0}</Table.Cell
+                  <Table.Cell
+                    class="hidden text-right tabular-nums xl:table-cell"
+                    title={(p.tutorNames ?? []).join(', ')}>{p.tutorNames?.length ?? 0}</Table.Cell
                   >
-                  <Table.Cell class="text-right">
-                    <div class="flex justify-end gap-2">
+                  <Table.Cell
+                    class="ui:sticky ui:right-0 ui:z-10 ui:bg-card ui:shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)] text-right"
+                  >
+                    <div class="flex items-center justify-end gap-1 whitespace-nowrap">
                       <Button size="sm" variant="outline" href="{base}/{p.id}">Open</Button>
-                      <Button
-                        size="sm"
-                        variant="ghost"
-                        disabled={busyId === p.id}
-                        onclick={() => toggleArchive(p)}
-                        aria-label="{p.status === 'ACTIVE' ? 'Archive' : 'Restore'} {p.title}"
-                      >
-                        {#if p.status === 'ACTIVE'}
-                          <ArchiveIcon class="size-4" /> Archive
-                        {:else}
-                          <ArchiveRestoreIcon class="size-4" /> Restore
-                        {/if}
-                      </Button>
+                      <RowMenu label="More actions for {p.title}">
+                        <DropdownMenu.Item disabled={busyId === p.id} onSelect={() => toggleArchive(p)}>
+                          {#if p.status === 'ACTIVE'}
+                            <ArchiveIcon class="size-4" /> Archive
+                          {:else}
+                            <ArchiveRestoreIcon class="size-4" /> Restore
+                          {/if}
+                        </DropdownMenu.Item>
+                      </RowMenu>
                     </div>
                   </Table.Cell>
                 </Table.Row>

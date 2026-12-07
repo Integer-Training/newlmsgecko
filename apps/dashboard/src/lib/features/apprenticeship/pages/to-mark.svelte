@@ -3,10 +3,12 @@
   import * as Page from '@cio/ui/base/page';
   import * as Select from '@cio/ui/base/select';
   import * as Table from '@cio/ui/base/table';
+  import * as DropdownMenu from '@cio/ui/base/dropdown-menu';
   import { Button } from '@cio/ui/base/button';
   import { Skeleton } from '@cio/ui/base/skeleton';
   import { Empty } from '@cio/ui/custom/empty';
   import { BackButton } from '@cio/ui/custom/back-button';
+  import { goto } from '$app/navigation';
   import { page as appPage } from '$app/state';
   import { currentOrg, isOrgAdmin } from '$lib/utils/store/org';
   import { apprenticeshipsBase } from '../utils/paths';
@@ -16,6 +18,7 @@
   import ProgrammeTypeChip from '../components/shared/programme-type-chip.svelte';
   import ProgrammeName from '../components/shared/programme-name.svelte';
   import TutorCell from '../components/shared/tutor-cell.svelte';
+  import RowMenu from '../components/shared/row-menu.svelte';
   import { fmtDate, fmtHoursMinutes } from '../components/shared/format';
   import { otjApi, type OtjQueueRow, type OtjRow } from '../api/otj.svelte';
   import ReviewDialog from '../components/otj/review-dialog.svelte';
@@ -205,10 +208,12 @@
                   <Table.Head>Learner</Table.Head>
                   <Table.Head>Programme</Table.Head>
                   <Table.Head>Log</Table.Head>
-                  <Table.Head>Time</Table.Head>
-                  <Table.Head>Date</Table.Head>
-                  <Table.Head>Waiting</Table.Head>
-                  <Table.Head><span class="sr-only">Actions</span></Table.Head>
+                  <Table.Head class="hidden lg:table-cell">Time</Table.Head>
+                  <Table.Head class="hidden xl:table-cell">Date</Table.Head>
+                  <Table.Head class="hidden lg:table-cell">Waiting</Table.Head>
+                  <Table.Head class="ui:sticky ui:right-0 ui:z-20 ui:bg-card"
+                    ><span class="sr-only">Actions</span></Table.Head
+                  >
                 </Table.Row>
               </Table.Header>
               <Table.Body>
@@ -227,27 +232,31 @@
                       </div>
                     </Table.Cell>
                     <Table.Cell class="max-w-72 break-words whitespace-normal!">{row.title}</Table.Cell>
-                    <Table.Cell class="whitespace-nowrap">{fmtHoursMinutes(row.minutes)}</Table.Cell>
-                    <Table.Cell class="whitespace-nowrap">{fmtDate(row.logDate)}</Table.Cell>
-                    <Table.Cell class="whitespace-nowrap">
+                    <Table.Cell class="hidden whitespace-nowrap lg:table-cell"
+                      >{fmtHoursMinutes(row.minutes)}</Table.Cell
+                    >
+                    <Table.Cell class="hidden whitespace-nowrap xl:table-cell">{fmtDate(row.logDate)}</Table.Cell>
+                    <Table.Cell class="hidden whitespace-nowrap lg:table-cell">
                       <span class={days > 7 ? 'font-medium text-amber-700 dark:text-amber-300' : ''}
                         >{days} day{days === 1 ? '' : 's'}</span
                       >
                     </Table.Cell>
-                    <Table.Cell class="whitespace-nowrap">
-                      <div class="flex gap-2">
+                    <Table.Cell
+                      class="ui:sticky ui:right-0 ui:z-10 ui:bg-card ui:shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)]"
+                    >
+                      <div class="flex items-center justify-end gap-1 whitespace-nowrap">
                         <Button
                           variant="outline"
                           size="sm"
                           aria-label="Validate {row.title}"
                           onclick={() => reviewOtj(row, 'VALIDATE')}>Validate</Button
                         >
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          aria-label="Reject {row.title}"
-                          onclick={() => reviewOtj(row, 'REJECT')}>Reject</Button
-                        >
+                        <RowMenu label="More actions for {row.title}">
+                          <DropdownMenu.Item onSelect={() => reviewOtj(row, 'REJECT')}>Reject</DropdownMenu.Item>
+                          <DropdownMenu.Item onSelect={() => goto(`${base}/learners/${row.enrolmentId}?tab=otj`)}>
+                            Open learner's log
+                          </DropdownMenu.Item>
+                        </RowMenu>
                       </div>
                     </Table.Cell>
                   </Table.Row>
@@ -315,29 +324,30 @@
             <Table.Root>
               <Table.Header>
                 <Table.Row>
-                  <Table.Head class="sticky left-0 bg-(--background)">Learner</Table.Head>
-                  <Table.Head>Tutor</Table.Head>
+                  <Table.Head>Learner</Table.Head>
+                  <Table.Head class="hidden 2xl:table-cell">Tutor</Table.Head>
                   <Table.Head>Programme</Table.Head>
                   <Table.Head>Evidence</Table.Head>
-                  <Table.Head>Task</Table.Head>
-                  <Table.Head>Type</Table.Head>
-                  <Table.Head class="text-right">Criteria</Table.Head>
-                  <Table.Head>Submitted</Table.Head>
-                  <Table.Head>Waiting</Table.Head>
-                  <Table.Head><span class="sr-only">Actions</span></Table.Head>
+                  <Table.Head class="hidden xl:table-cell">Task</Table.Head>
+                  <Table.Head class="hidden 2xl:table-cell">Type</Table.Head>
+                  <Table.Head class="hidden text-right 2xl:table-cell">Criteria</Table.Head>
+                  <Table.Head class="hidden xl:table-cell">Submitted</Table.Head>
+                  <Table.Head class="hidden lg:table-cell">Waiting</Table.Head>
+                  <Table.Head class="ui:sticky ui:right-0 ui:z-20 ui:bg-card"
+                    ><span class="sr-only">Actions</span></Table.Head
+                  >
                 </Table.Row>
               </Table.Header>
               <Table.Body>
                 {#each visibleItems as row (row.id)}
                   <Table.Row class="cursor-pointer" onclick={() => openRow(row)}>
-                    <Table.Cell class="sticky left-0 bg-(--background) font-medium">{row.learnerName ?? '—'}</Table.Cell
-                    >
-                    <Table.Cell><TutorCell tutors={row.tutors} /></Table.Cell>
+                    <Table.Cell class="font-medium">{row.learnerName ?? '—'}</Table.Cell>
+                    <Table.Cell class="hidden 2xl:table-cell"><TutorCell tutors={row.tutors} /></Table.Cell>
                     <Table.Cell class="max-w-64"
                       ><ProgrammeName type={typeOf(row.programmeId)} title={row.programmeTitle} /></Table.Cell
                     >
                     <Table.Cell class="max-w-72 break-words whitespace-normal!">{row.title}</Table.Cell>
-                    <Table.Cell class="max-w-56 text-sm break-words whitespace-normal!">
+                    <Table.Cell class="hidden max-w-56 text-sm break-words whitespace-normal! xl:table-cell">
                       {#if row.taskTitle}
                         <p>{row.taskTitle}</p>
                         {#if row.taskDueDate}
@@ -347,16 +357,22 @@
                         <span class="text-(--muted-foreground)">—</span>
                       {/if}
                     </Table.Cell>
-                    <Table.Cell class="text-sm text-(--muted-foreground)">{row.typeLabel ?? '—'}</Table.Cell>
-                    <Table.Cell class="text-right">{row.criteriaCount}</Table.Cell>
-                    <Table.Cell class="whitespace-nowrap">{fmtDate(row.submittedAt ?? row.createdAt)}</Table.Cell>
-                    <Table.Cell class="whitespace-nowrap">
+                    <Table.Cell class="hidden text-sm text-(--muted-foreground) 2xl:table-cell"
+                      >{row.typeLabel ?? '—'}</Table.Cell
+                    >
+                    <Table.Cell class="hidden text-right 2xl:table-cell">{row.criteriaCount}</Table.Cell>
+                    <Table.Cell class="hidden whitespace-nowrap xl:table-cell"
+                      >{fmtDate(row.submittedAt ?? row.createdAt)}</Table.Cell
+                    >
+                    <Table.Cell class="hidden whitespace-nowrap lg:table-cell">
                       {@const days = waitingDays(row)}
                       <span class={days > 7 ? 'font-medium text-amber-700 dark:text-amber-300' : ''}
                         >{days} day{days === 1 ? '' : 's'}</span
                       >
                     </Table.Cell>
-                    <Table.Cell>
+                    <Table.Cell
+                      class="ui:sticky ui:right-0 ui:z-10 ui:bg-card ui:shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)]"
+                    >
                       <Button
                         variant="outline"
                         size="sm"

@@ -434,11 +434,13 @@
                       <Table.Head>Learner</Table.Head>
                       <Table.Head>Evidence</Table.Head>
                       <Table.Head>Assessor</Table.Head>
-                      <Table.Head>Sampled</Table.Head>
+                      <Table.Head class="hidden lg:table-cell">Sampled</Table.Head>
                       <Table.Head>Outcome</Table.Head>
-                      <Table.Head>Decided</Table.Head>
-                      <Table.Head>Acknowledged</Table.Head>
-                      <Table.Head><span class="sr-only">Actions</span></Table.Head>
+                      <Table.Head class="hidden xl:table-cell">Decided</Table.Head>
+                      <Table.Head class="hidden 2xl:table-cell">Acknowledged</Table.Head>
+                      <Table.Head class="ui:sticky ui:right-0 ui:z-20 ui:bg-card"
+                        ><span class="sr-only">Actions</span></Table.Head
+                      >
                     </Table.Row>
                   </Table.Header>
                   <Table.Body>
@@ -456,12 +458,12 @@
                           <div class="mt-1"><EvidenceStatusChip status={s.evidenceStatus} /></div>
                         </Table.Cell>
                         <Table.Cell>{s.assessorName ?? '—'}</Table.Cell>
-                        <Table.Cell class="text-sm whitespace-nowrap">
+                        <Table.Cell class="hidden text-sm whitespace-nowrap lg:table-cell">
                           {fmtDate(s.createdAt)}
                           <p class="text-xs text-(--muted-foreground)">{s.sampledByName ?? ''}</p>
                         </Table.Cell>
                         <Table.Cell><IqaOutcomeChip outcome={s.outcome} /></Table.Cell>
-                        <Table.Cell class="text-sm whitespace-nowrap">
+                        <Table.Cell class="hidden text-sm whitespace-nowrap xl:table-cell">
                           {#if s.decidedAt}
                             {fmtDate(s.decidedAt)}
                             <p class="text-xs text-(--muted-foreground)">{s.decidedByName ?? ''}</p>
@@ -469,7 +471,7 @@
                             <span class="text-(--muted-foreground)">—</span>
                           {/if}
                         </Table.Cell>
-                        <Table.Cell class="text-sm whitespace-nowrap">
+                        <Table.Cell class="hidden text-sm whitespace-nowrap 2xl:table-cell">
                           {#if s.acknowledgedAt}
                             {fmtDate(s.acknowledgedAt)}
                           {:else if s.outcome === 'PENDING'}
@@ -480,7 +482,9 @@
                             >
                           {/if}
                         </Table.Cell>
-                        <Table.Cell>
+                        <Table.Cell
+                          class="ui:sticky ui:right-0 ui:z-10 ui:bg-card ui:shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)]"
+                        >
                           <Button
                             variant="outline"
                             size="sm"
