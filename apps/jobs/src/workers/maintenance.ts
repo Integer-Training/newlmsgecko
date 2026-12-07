@@ -49,8 +49,8 @@ const SYSTEM_EVENT_RETENTION_DAYS = 90;
 // Scheduler job template opts: BullMQ keeps every scheduler run forever unless told otherwise.
 const SCHEDULED_JOB_RETENTION = { removeOnComplete: { count: 50 }, removeOnFail: { count: 200 } } as const;
 
-// Retention purges (owner decision 5). Each is ON by default and has its own env flag (`=false` turns it off);
-// RETENTION_PURGES_ENABLED=false is the master switch. audit_event is NEVER purged and has no flag because it has no purge.
+// Retention purges: OFF unless RETENTION_PURGES_ENABLED=true (never delete existing data without explicit approval).
+// Once on, each table also has its own env flag (`=false` turns that one off); RETENTION_PURGES_ENABLED is the master switch. audit_event is NEVER purged and has no flag because it has no purge.
 const RETENTION_DEFAULT_DAYS = {
   notification: 90,
   deadLetterJob: 90,
@@ -62,7 +62,7 @@ const RETENTION_DEFAULT_DAYS = {
 type RetentionWindows = Partial<Record<keyof typeof RETENTION_DEFAULT_DAYS, number>>;
 
 async function runRetentionPurges(windows: RetentionWindows = {}) {
-  if (!isFlagEnabled(process.env.RETENTION_PURGES_ENABLED, true)) {
+  if (!isFlagEnabled(process.env.RETENTION_PURGES_ENABLED, false)) {
     log.info('retention-purges-disabled', { flag: 'RETENTION_PURGES_ENABLED' });
     return { disabled: true };
   }
@@ -198,6 +198,12 @@ const worker = new Worker(
 
     // Gecko Apprenticeships daily jobs (counts only in the logs — no learner or file names).
     if (job.name === JOB_NAMES.maintenance.apprUploadCleanup) {
+      // Deletes abandoned/removed apprenticeship upload files from storage: OFF unless APPR_UPLOAD_CLEANUP_ENABLED=true.
+      // The scheduler stays registered (so enabling the flag needs only a restart); the run is a logged no-op until then.
+      if (!isFlagEnabled(process.env.APPR_UPLOAD_CLEANUP_ENABLED, false)) {
+        log.info('appr-upload-cleanup-disabled', { flag: 'APPR_UPLOAD_CLEANUP_ENABLED' });
+        return { disabled: true };
+      }
       const data = ZApprUploadCleanupPayload.parse(job.data ?? {});
       const result = await runApprUploadCleanup({ batchSize: data.batchSize });
       log.info('appr-upload-cleanup-done', { ...result });
@@ -310,8 +316,9 @@ async function registerSchedulers(): Promise<void> {
     );
     log.info('retention-compact-scheduler-registered', { pattern: '30 3 * * *' });
 
-    // Compliance expiry scan (owner decision 11): daily 02:00 UTC. COMPLIANCE_EXPIRY_SCAN_ENABLED=false unschedules it.
-    if (isFlagEnabled(process.env.COMPLIANCE_EXPIRY_SCAN_ENABLED, true)) {
+    // Compliance expiry scan: daily 02:00 UTC, OFF unless COMPLIANCE_EXPIRY_SCAN_ENABLED=true (it rolls lapsed compliance
+    // cycles, which changes existing data, so it needs an explicit go-ahead).
+    if (isFlagEnabled(process.env.COMPLIANCE_EXPIRY_SCAN_ENABLED, false)) {
       await maintenanceQueue.upsertJobScheduler(
         'compliance-expiry-scan-scheduler',
         { pattern: '0 2 * * *' },

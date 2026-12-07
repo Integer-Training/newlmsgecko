@@ -254,6 +254,8 @@ services:
       RETENTION_JOB_RECORDS_ENABLED: ${RETENTION_JOB_RECORDS_ENABLED:-}
       COMPLIANCE_EXPIRY_SCAN_ENABLED: ${COMPLIANCE_EXPIRY_SCAN_ENABLED:-}
       COMPLIANCE_REMINDER_SCAN_ENABLED: ${COMPLIANCE_REMINDER_SCAN_ENABLED:-}
+      # Deletes abandoned apprenticeship upload files from storage: OFF unless set to true.
+      APPR_UPLOAD_CLEANUP_ENABLED: ${APPR_UPLOAD_CLEANUP_ENABLED:-}
     mem_limit: ${JOBS_MEM_LIMIT:-1000m}
     cpus: ${JOBS_CPUS:-1.0}
     # An ffmpeg/Whisper job can run for many minutes: give the workers time to finish (or hand back) on redeploy.
