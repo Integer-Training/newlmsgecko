@@ -39,7 +39,7 @@
   <CohortSidebar path={page.url.pathname} id={data.cohortId} {isCohortReady} />
 
   <Sidebar.Inset
-    class="w-[calc(100vw-var(--sidebar-width))] group-data-[collapsible=icon]:w-[calc(100vw-var(--sidebar-width-icon))]"
+    class="ui:min-w-0 w-[calc(100vw-var(--sidebar-width))] group-data-[collapsible=icon]:w-[calc(100vw-var(--sidebar-width-icon))]"
   >
     <CohortHeader />
 

@@ -80,7 +80,7 @@
           onClose={handleClose}
         />
       </Sidebar.Root>
-      <Sidebar.Inset class="relative h-screen! overflow-y-auto">
+      <Sidebar.Inset class="ui:min-w-0 relative h-screen! overflow-y-auto">
         <div class="absolute top-2 left-2 z-60">
           <Sidebar.Trigger variant="secondary" />
         </div>

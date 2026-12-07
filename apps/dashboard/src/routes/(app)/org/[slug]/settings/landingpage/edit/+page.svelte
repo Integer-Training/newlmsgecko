@@ -157,7 +157,7 @@
     </Sidebar.Root>
 
     <Sidebar.Inset
-      class="relative h-screen! w-[calc(100vw-var(--sidebar-width))] overflow-y-auto group-data-[collapsible=icon]:w-[calc(100vw-var(--sidebar-width-icon))]"
+      class="ui:min-w-0 relative h-screen! w-[calc(100vw-var(--sidebar-width))] overflow-y-auto group-data-[collapsible=icon]:w-[calc(100vw-var(--sidebar-width-icon))]"
       onclick={handlePreviewClick}
     >
       <div class="absolute top-2 left-2 z-60">

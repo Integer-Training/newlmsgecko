@@ -42,7 +42,8 @@
 <Sidebar.Provider>
   <OrgSidebar />
 
-  <Sidebar.Inset>
+  <!-- min-w-0: let wide content (tables) scroll inside the page instead of stretching the whole layout sideways. -->
+  <Sidebar.Inset class="ui:min-w-0">
     <AppHeader />
 
     <div class="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-4 px-4">

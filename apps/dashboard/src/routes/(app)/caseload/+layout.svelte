@@ -9,7 +9,8 @@
 <Sidebar.Provider>
   <TutorSidebar />
 
-  <Sidebar.Inset>
+  <!-- min-w-0: let wide content (tables) scroll inside the page instead of stretching the whole layout sideways. -->
+  <Sidebar.Inset class="ui:min-w-0">
     <header class="flex h-12 items-center gap-2 border-b px-4">
       <Sidebar.Trigger />
       <span class="grow"></span>

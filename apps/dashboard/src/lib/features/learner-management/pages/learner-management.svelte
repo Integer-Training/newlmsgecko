@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import * as Page from '@cio/ui/base/page';
   import * as Table from '@cio/ui/base/table';
+  import * as DropdownMenu from '@cio/ui/base/dropdown-menu';
   import * as Select from '@cio/ui/base/select';
   import { Button } from '@cio/ui/base/button';
   import { Input } from '@cio/ui/base/input';
@@ -15,6 +16,7 @@
   import KeyIcon from '@lucide/svelte/icons/key-round';
   import LogInIcon from '@lucide/svelte/icons/log-in';
   import ArrowLeftRightIcon from '@lucide/svelte/icons/arrow-left-right';
+  import EllipsisVerticalIcon from '@lucide/svelte/icons/ellipsis-vertical';
   import PencilIcon from '@lucide/svelte/icons/pencil';
   import BookOpenIcon from '@lucide/svelte/icons/book-open';
   import { loginAsMember } from '$lib/utils/functions/impersonation';
@@ -51,6 +53,10 @@
 
   let showManage = $state(false);
   let manageRow = $state<LearnerMgmtRow | null>(null);
+  // Let the dropdown finish closing (focus restore) before a dialog opens.
+  function afterMenuClose(fn: () => void) {
+    setTimeout(fn, 0);
+  }
   function openManage(row: LearnerMgmtRow) {
     manageRow = row;
     showManage = true;
@@ -303,20 +309,20 @@
             </div>
           </div>
 
-          <div class="overflow-x-auto rounded-md border">
+          <div class="overflow-hidden rounded-md border">
             <Table.Root>
               <Table.Header>
                 <Table.Row>
                   <Table.Head class="w-8"></Table.Head>
-                  <Table.Head>Name</Table.Head>
+                  <Table.Head class="min-w-[9rem]">Name</Table.Head>
                   <Table.Head>Email</Table.Head>
                   <Table.Head>Kind</Table.Head>
                   <Table.Head>Tutor</Table.Head>
                   <Table.Head class="text-right">Courses</Table.Head>
-                  <Table.Head class="text-right">Time spent</Table.Head>
-                  <Table.Head>Last login</Table.Head>
+                  <Table.Head class="hidden text-right xl:table-cell">Time spent</Table.Head>
+                  <Table.Head class="hidden xl:table-cell">Last login</Table.Head>
                   <Table.Head>Status</Table.Head>
-                  <Table.Head class="text-right">Actions</Table.Head>
+                  <Table.Head class="ui:sticky ui:right-0 ui:z-20 ui:bg-card text-right">Actions</Table.Head>
                 </Table.Row>
               </Table.Header>
               <Table.Body>
@@ -357,14 +363,16 @@
                           </button>
                         {/if}
                       </Table.Cell>
-                      <Table.Cell class="font-medium whitespace-normal!">{row.name || 'Learner'}</Table.Cell>
-                      <Table.Cell class="ui:text-muted-foreground [overflow-wrap:anywhere] whitespace-normal!"
+                      <Table.Cell class="min-w-[9rem] font-medium whitespace-normal!"
+                        >{row.name || 'Learner'}</Table.Cell
+                      >
+                      <Table.Cell class="ui:text-muted-foreground max-w-[12rem] truncate" title={row.email ?? undefined}
                         >{row.email ?? ''}</Table.Cell
                       >
                       <Table.Cell>
                         <Badge variant="outline" class="capitalize">{kindOf(row)}</Badge>
                       </Table.Cell>
-                      <Table.Cell class="whitespace-nowrap">
+                      <Table.Cell class="max-w-[10rem] truncate" title={row.tutorName ?? undefined}>
                         {#if row.tutorName}
                           {row.tutorName}
                         {:else}
@@ -372,52 +380,68 @@
                         {/if}
                       </Table.Cell>
                       <Table.Cell class="text-right tabular-nums">{row.courseCount}</Table.Cell>
-                      <Table.Cell class="text-right whitespace-nowrap tabular-nums"
+                      <Table.Cell class="hidden text-right whitespace-nowrap tabular-nums xl:table-cell"
                         >{formatTime(row.timeSpentSeconds)}</Table.Cell
                       >
-                      <Table.Cell class="whitespace-nowrap">{formatDate(row.lastLogin)}</Table.Cell>
+                      <Table.Cell class="hidden whitespace-nowrap xl:table-cell">{formatDate(row.lastLogin)}</Table.Cell
+                      >
                       <Table.Cell>
                         <Badge variant={STATUS_META[row.activity].variant} class={STATUS_META[row.activity].class}>
                           {STATUS_META[row.activity].label}
                         </Badge>
                       </Table.Cell>
-                      <Table.Cell class="text-right whitespace-normal!">
-                        <div class="ml-auto flex w-[17.5rem] flex-wrap items-center justify-end gap-1">
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            disabled={learnerManagementApi.busyMemberId === row.memberId}
-                            onclick={() => loginAsMember(row.memberId)}
-                          >
-                            <LogInIcon class="size-4" /> Login As
-                          </Button>
+                      <!-- Pinned to the right so the row actions stay reachable when the table scrolls sideways. -->
+                      <Table.Cell
+                        class="ui:sticky ui:right-0 ui:z-10 ui:bg-card ui:shadow-[-8px_0_8px_-8px_rgba(0,0,0,0.15)] text-right"
+                      >
+                        <div class="flex items-center justify-end gap-1 whitespace-nowrap">
                           <Button variant="outline" size="sm" onclick={() => openManage(row)}>
                             <BookOpenIcon class="size-4" /> Manage courses
                           </Button>
-                          <Button variant="outline" size="sm" onclick={() => openSwitch(row)}>
-                            <ArrowLeftRightIcon class="size-4" />
-                            {row.tutors.length === 0 ? 'Assign tutor' : 'Switch tutor'}
-                          </Button>
-                          <Button variant="outline" size="sm" onclick={() => openEdit(row)}>
-                            <PencilIcon class="size-4" /> Edit details
-                          </Button>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            loading={learnerManagementApi.busyMemberId === row.memberId}
-                            disabled={learnerManagementApi.busyMemberId === row.memberId}
-                            onclick={() => sendLogin(row.memberId)}
-                          >
-                            <KeyIcon class="size-4" /> Reset Password
-                          </Button>
-                          <Button
-                            variant={row.status === 'DEACTIVATED' ? 'default' : 'ghost'}
-                            size="sm"
-                            disabled={learnerManagementApi.busyMemberId === row.memberId}
-                            onclick={() => toggleStatus(row)}
-                          >
-                            {row.status === 'DEACTIVATED' ? 'Reactivate' : 'Suspend'}
-                          </Button>
+                          <DropdownMenu.Root>
+                            <DropdownMenu.Trigger>
+                              {#snippet child({ props })}
+                                <Button
+                                  {...props}
+                                  variant="ghost"
+                                  size="icon"
+                                  class="size-8"
+                                  aria-label={`More actions for ${row.name || 'learner'}`}
+                                >
+                                  <EllipsisVerticalIcon class="size-4" />
+                                </Button>
+                              {/snippet}
+                            </DropdownMenu.Trigger>
+                            <DropdownMenu.Content align="end">
+                              <DropdownMenu.Item
+                                disabled={learnerManagementApi.busyMemberId === row.memberId}
+                                onSelect={() => loginAsMember(row.memberId)}
+                              >
+                                <LogInIcon class="size-4" /> Login As
+                              </DropdownMenu.Item>
+                              <DropdownMenu.Item onSelect={() => afterMenuClose(() => openSwitch(row))}>
+                                <ArrowLeftRightIcon class="size-4" />
+                                {row.tutors.length === 0 ? 'Assign tutor' : 'Switch tutor'}
+                              </DropdownMenu.Item>
+                              <DropdownMenu.Item onSelect={() => afterMenuClose(() => openEdit(row))}>
+                                <PencilIcon class="size-4" /> Edit details
+                              </DropdownMenu.Item>
+                              <DropdownMenu.Item
+                                disabled={learnerManagementApi.busyMemberId === row.memberId}
+                                onSelect={() => sendLogin(row.memberId)}
+                              >
+                                <KeyIcon class="size-4" /> Reset Password
+                              </DropdownMenu.Item>
+                              <DropdownMenu.Separator />
+                              <DropdownMenu.Item
+                                variant={row.status === 'DEACTIVATED' ? 'default' : 'destructive'}
+                                disabled={learnerManagementApi.busyMemberId === row.memberId}
+                                onSelect={() => toggleStatus(row)}
+                              >
+                                {row.status === 'DEACTIVATED' ? 'Reactivate' : 'Suspend'}
+                              </DropdownMenu.Item>
+                            </DropdownMenu.Content>
+                          </DropdownMenu.Root>
                         </div>
                       </Table.Cell>
                     </Table.Row>
