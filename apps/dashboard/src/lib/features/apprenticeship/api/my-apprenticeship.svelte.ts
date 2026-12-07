@@ -1,4 +1,5 @@
 import { classroomio } from '$lib/utils/services/api';
+import { failureText } from './call';
 import type { ApprProgrammeType } from '@cio/utils/constants/apprenticeship';
 import type { EnrolmentLinked } from './overview.types';
 
@@ -128,7 +129,7 @@ class MyApprenticeshipApi {
           }));
           this.error = null;
         } else {
-          this.error = body.error ?? 'Could not load your apprenticeship.';
+          this.error = failureText(body, 'Could not load your apprenticeship.');
         }
       } catch {
         this.error = 'Could not load your apprenticeship.';

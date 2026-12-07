@@ -2,7 +2,7 @@ import type { ApprProgressStatus, ApprStage } from '@cio/utils/constants/apprent
 import { classroomio } from '$lib/utils/services/api';
 import { BaseApi } from '$lib/utils/services/api/base.svelte';
 import { snackbar } from '$features/ui/snackbar/store';
-import { call, type CallResult } from './call';
+import { failureText, responseFailureText, call, type CallResult } from './call';
 import type { ApprProgrammeType } from '@cio/utils/constants/apprenticeship';
 import type { ApprenticeshipCreateResult, EnrolmentLinked, LearnerCheckResult, OverviewRollup } from './overview.types';
 import type { GatewayView, GlhSummary } from './gateway.svelte';
@@ -355,7 +355,7 @@ class EnrolmentsApi extends BaseApi {
         query: {}
       });
       if (!res.ok) {
-        snackbar.error('Could not export the portfolio.');
+        snackbar.error(await responseFailureText(res, 'Could not export the portfolio.'));
         return false;
       }
       const blob = await res.blob();
@@ -370,8 +370,8 @@ class EnrolmentsApi extends BaseApi {
       document.body.removeChild(a);
       URL.revokeObjectURL(url);
       return true;
-    } catch {
-      snackbar.error('Could not export the portfolio.');
+    } catch (error) {
+      snackbar.error(failureText(error, 'Could not export the portfolio.'));
       return false;
     }
   }

@@ -2,6 +2,7 @@ import { classroomio } from '$lib/utils/services/api';
 import { BaseApi } from '$lib/utils/services/api/base.svelte';
 import { snackbar } from '$features/ui/snackbar/store';
 import type { ApprProgrammeType } from '@cio/utils/constants/apprenticeship';
+import { errorText, GENERIC_ERROR_MESSAGE } from '$lib/utils/services/api/error-message';
 import { call } from './call';
 import { getSettingsShared } from './evidence.svelte';
 
@@ -126,9 +127,8 @@ export interface GatewayChecklist {
 export type ReorderKind = 'qualification' | 'unit' | 'criterion';
 
 function errMsg(result: unknown, fallback: string): string {
-  if (typeof result === 'string') return result;
-  const e = (result as { error?: unknown } | null)?.error;
-  return typeof e === 'string' ? e : fallback;
+  const text = errorText(result);
+  return text === GENERIC_ERROR_MESSAGE ? fallback : text;
 }
 
 const base = () => classroomio.apprenticeship.programmes;

@@ -1,6 +1,6 @@
 import { classroomio } from '$lib/utils/services/api';
 import { snackbar } from '$features/ui/snackbar/store';
-import { call, type CallResult } from './call';
+import { failureText, responseFailureText, call, type CallResult } from './call';
 import type { OverviewPayload } from './overview.types';
 
 // Gecko Apprenticeships — the learner overview payload (GET /apprenticeship/enrolments/:id/overview). `:id` may be
