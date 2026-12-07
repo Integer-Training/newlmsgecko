@@ -413,6 +413,7 @@ export async function reviewOnboardingDocument(
   await notifySafely('onboarding reviewed', () =>
     emitNotification({
       type: 'appr.onboarding.reviewed',
+      actorId: a.userId,
       recipients: [{ userId: enrolment.learnerId }],
       entityType: 'appr_onboarding_doc',
       entityId: reviewed.id

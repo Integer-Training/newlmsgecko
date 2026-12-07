@@ -251,6 +251,7 @@ export async function decideIqaSampleOutcome(actor: Actor, sampleId: string, inp
     await notifySafely('iqa outcome', () =>
       emitNotification({
         type: 'appr.iqa.outcome',
+        actorId: a.userId,
         recipients: [{ userId: updated.assessorId as string }],
         entityType: EVIDENCE_ENTITY,
         entityId: updated.evidenceId

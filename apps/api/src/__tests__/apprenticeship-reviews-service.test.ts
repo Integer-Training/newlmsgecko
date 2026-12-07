@@ -208,7 +208,7 @@ describe('updateReview', () => {
     });
     await updateReview(tutor, REV, { status: 'AWAITING_SIGNATURES', heldDate: '2026-06-02' });
     expect(notifyReviewReadyToSign).toHaveBeenCalledTimes(1);
-    expect(notifyReviewReadyToSign).toHaveBeenCalledWith({ reviewId: REV, learnerId: LRN });
+    expect(notifyReviewReadyToSign).toHaveBeenCalledWith({ reviewId: REV, learnerId: LRN, actorId: 'u-tutor' });
 
     // an edit while already awaiting does not notify again
     givenReview(review({ status: 'AWAITING_SIGNATURES', heldDate: '2026-06-02' }));

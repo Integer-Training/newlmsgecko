@@ -26,7 +26,9 @@ vi.mock('@cio/db/queries/apprenticeship', () => ({
   getTaskLinkTargets: vi.fn(async () => new Map()),
   getReviewLinkTargets: vi.fn(async () => new Map()),
   getEnrolmentLinkTargets: vi.fn(async () => new Map()),
-  getOnboardingDocLinkTargets: vi.fn(async () => new Map())
+  getOnboardingDocLinkTargets: vi.fn(async () => new Map()),
+  // Default: every candidate enrolment is reachable by the tutor (the privacy gate is exercised in its own tests).
+  listEnrolmentIdsReachableByTutor: vi.fn(async (_tutorId: string, ids: string[]) => new Set(ids))
 }));
 
 import {
@@ -44,7 +46,8 @@ import {
   getEvidenceLinkTargets,
   getEvidenceProgrammeTitles,
   getReviewLinkTargets,
-  getTaskLinkTargets
+  getTaskLinkTargets,
+  listEnrolmentIdsReachableByTutor
 } from '@cio/db/queries/apprenticeship';
 import {
   getNotificationCentre,
@@ -156,6 +159,28 @@ describe('getNotificationCentre — self-scoped + enriched', () => {
         subject: 'New evidence to mark — Amy Apprentice: Case study',
         link: '/caseload/apprenticeships/learners/enr-1?evidence=ev-1'
       });
+    });
+
+    it('tutor: the learner name is dropped once the learner is no longer reachable (privacy rule)', async () => {
+      vi.mocked(listEnrolmentIdsReachableByTutor).mockResolvedValueOnce(new Set());
+      mList.mockResolvedValue([evRow('appr.evidence.submitted')] as never);
+      const res = await getNotificationCentre(tutor);
+      expect(res.items[0].subject).toBe('New evidence to mark — Case study');
+      expect(res.items[0].subject).not.toContain('Amy');
+    });
+
+    it('apprentice: names the marker when the row recorded one; old rows (no actor) keep the plain wording', async () => {
+      mList.mockResolvedValue([
+        { ...evRow('appr.evidence.accepted'), actorId: 'marker-1' },
+        { ...evRow('appr.evidence.referred'), actorId: 'marker-1' },
+        evRow('appr.evidence.accepted')
+      ] as never);
+      vi.mocked(getProfileNamesByIds).mockResolvedValue([{ id: 'marker-1', name: 'Tina Tutor' }] as never);
+      const res = await getNotificationCentre(learner);
+      expect(res.items[0].subject).toBe('Tina Tutor accepted your evidence — Case study');
+      expect(res.items[1].subject).toBe('Tina Tutor referred your evidence back to you — Case study');
+      expect(res.items[2].subject).toBe('Evidence accepted — Case study');
+      expect(res.items[0].link).toBe('/lms/apprenticeship/enr-1?evidence=ev-1');
     });
 
     it('apprentice: accepted / referred → their own portfolio in /lms', async () => {

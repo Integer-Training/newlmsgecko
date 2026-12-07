@@ -400,6 +400,7 @@ export async function reviewOtjLog(actor: Actor, logId: string, input: OtjLogRev
     await notifySafely('otj reviewed', async () => {
       const stillSubmitted = await listOtjLogs(carrier.id, 'SUBMITTED');
       await notifyOtjReviewed({
+        actorId: a.userId,
         carrierEnrolmentId: carrier.id,
         learnerId: carrier.learnerId,
         outcome,

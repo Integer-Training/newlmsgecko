@@ -198,3 +198,22 @@ describe('notifyGatewayReadyOrRelease', () => {
     await expect(notifyGatewayReadyOrRelease(ctx)).resolves.toBeUndefined();
   });
 });
+
+describe('named notifications (port §8.5): the actor is recorded when known, omitted otherwise', () => {
+  it('evidence reviewed carries the marker id', async () => {
+    await notifyEvidenceReviewed({ evidenceId: 'ev-1', learnerId: 'l-1', outcome: 'ACCEPTED', actorId: 'tutor-1' });
+    expect(emitNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'appr.evidence.accepted', actorId: 'tutor-1', recipients: [{ userId: 'l-1' }] })
+    );
+  });
+  it('otj reviewed carries the validator id', async () => {
+    await notifyOtjReviewed({ carrierEnrolmentId: 'c1', learnerId: 'l-1', outcome: 'VALIDATED', actorId: 'tutor-1' });
+    expect(emitNotification).toHaveBeenCalledWith(
+      expect.objectContaining({ type: 'appr.otj.reviewed', actorId: 'tutor-1' })
+    );
+  });
+  it('no actor given → no actorId key (old behaviour)', async () => {
+    await notifyOtjReviewed({ carrierEnrolmentId: 'c1', learnerId: 'l-1', outcome: 'REJECTED' });
+    expect(vi.mocked(emitNotification).mock.calls[0][0]).not.toHaveProperty('actorId');
+  });
+});

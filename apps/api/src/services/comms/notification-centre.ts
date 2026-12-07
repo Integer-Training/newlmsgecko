@@ -19,6 +19,7 @@ import {
   getEnrolmentLinkTargets,
   getEvidenceLinkTargets,
   getEvidenceProgrammeTitles,
+  listEnrolmentIdsReachableByTutor,
   getOnboardingDocLinkTargets,
   getReviewLinkTargets,
   getTaskLinkTargets
@@ -82,6 +83,21 @@ function evidenceLink(row: NotificationRow, evidence: EvidenceTargets, isStaff: 
   return `${base}/${target.enrolmentId}?evidence=${row.entityId}`;
 }
 
+/**
+ * The learner name for an apprenticeship row shown to STAFF — same privacy rule as submissions: a tutor sees it only
+ * while the learner is currently theirs. Old rows / de-allocated learners fall back to the generic wording.
+ */
+function apprLearnerName(ctx: EnrichContext, enrolmentId: string | undefined, name: string | null | undefined) {
+  if (!name || !enrolmentId) return null;
+  if (ctx.reachableEnrolments && !ctx.reachableEnrolments.has(enrolmentId)) return null;
+  return name;
+}
+
+/** The staff member who did it (marker / validator / IQA), when the row recorded one. Old rows have none. */
+function apprActorName(ctx: EnrichContext, row: NotificationRow): string | null {
+  return row.actorId ? (ctx.names.get(row.actorId) ?? null) : null;
+}
+
 /** Everything the per-row wording needs, resolved once per page (see getNotificationCentre). */
 interface EnrichContext {
   recipientId: string;
@@ -99,6 +115,11 @@ interface EnrichContext {
   scopes: Map<string, AllocationScope> | null;
   /** Whether the recipient may be shown any learner name at all (tutor with allocation, or Admin). */
   mayNameLearners: boolean;
+  /**
+   * Apprenticeship rows: enrolment ids whose learner the recipient TUTOR currently reaches (whole-learner allocation or
+   * programme assignment). null = not a tutor (an Admin sees any name; learners only ever see their own rows).
+   */
+  reachableEnrolments: Set<string> | null;
 }
 
 const suffixFor = (variant: string | null): string =>
@@ -110,7 +131,8 @@ const EMPTY_CTX: EnrichContext = {
   threads: new Map(),
   allowedLearners: null,
   scopes: null,
-  mayNameLearners: false
+  mayNameLearners: false,
+  reachableEnrolments: null
 };
 
 function enrich(
@@ -196,7 +218,8 @@ function enrich(
     }
     case 'appr.evidence.submitted': {
       const ev = row.entityId ? evidence.get(row.entityId) : undefined;
-      const who = ev?.learnerName ? `${ev.learnerName}: ` : '';
+      const name = apprLearnerName(ctx, ev?.enrolmentId, ev?.learnerName);
+      const who = name ? `${name}: ` : '';
       return {
         ...base,
         subject: `New evidence to mark — ${who}${ev?.title ?? 'apprenticeship evidence'}`,
@@ -206,7 +229,15 @@ function enrich(
     case 'appr.evidence.accepted':
     case 'appr.evidence.referred': {
       const ev = row.entityId ? evidence.get(row.entityId) : undefined;
-      const verb = row.type === 'appr.evidence.accepted' ? 'Evidence accepted' : 'Evidence referred back to you';
+      const marker = apprActorName(ctx, row);
+      const accepted = row.type === 'appr.evidence.accepted';
+      const verb = marker
+        ? accepted
+          ? `${marker} accepted your evidence`
+          : `${marker} referred your evidence back to you`
+        : accepted
+          ? 'Evidence accepted'
+          : 'Evidence referred back to you';
       const quals = row.entityId ? (appr.evidenceProgrammes?.get(row.entityId) ?? []) : [];
       const both = quals.length > 1 ? ` (counts towards ${quals.join(' and ')})` : '';
       return {
@@ -216,25 +247,33 @@ function enrich(
       };
     }
     case 'appr.otj.submitted': {
-      const who = row.entityId ? appr.enrolments?.get(row.entityId)?.learnerName : null;
+      const who = apprLearnerName(
+        ctx,
+        row.entityId ?? undefined,
+        row.entityId ? appr.enrolments?.get(row.entityId)?.learnerName : null
+      );
       return {
         ...base,
         subject: `Off-the-job log to validate — ${who ?? 'an apprentice'}`,
         link: portfolioTabLink(row.entityId ?? undefined, 'otj', isStaff)
       };
     }
-    case 'appr.otj.reviewed':
+    case 'appr.otj.reviewed': {
+      const reviewer = apprActorName(ctx, row);
       return {
         ...base,
-        subject: 'Your off-the-job training log was reviewed',
+        subject: reviewer
+          ? `${reviewer} reviewed your off-the-job training log`
+          : 'Your off-the-job training log was reviewed',
         link: portfolioTabLink(row.entityId ?? undefined, 'otj', isStaff)
       };
+    }
     case 'appr.iqa.outcome': {
       // Sent to the assessor (staff) when the IQA decides on their sampled evidence: opens that evidence's sheet.
       const ev = row.entityId ? evidence.get(row.entityId) : undefined;
       return {
         ...base,
-        subject: `IQA feedback on your assessment — ${ev?.title ?? 'apprenticeship evidence'}`,
+        subject: `${apprActorName(ctx, row) ? `${apprActorName(ctx, row)} gave IQA feedback` : 'IQA feedback'} on your assessment — ${ev?.title ?? 'apprenticeship evidence'}`,
         link: evidenceLink(row, evidence, isStaff)
       };
     }
@@ -248,7 +287,8 @@ function enrich(
     }
     case 'appr.task.overdue': {
       const task = row.entityId ? appr.tasks.get(row.entityId) : undefined;
-      const who = isStaff && task?.learnerName ? `${task.learnerName}: ` : '';
+      const name = isStaff ? apprLearnerName(ctx, task?.enrolmentId, task?.learnerName) : null;
+      const who = name ? `${name}: ` : '';
       return {
         ...base,
         subject: `Task overdue — ${who}${task?.title ?? 'apprenticeship task'}`,
@@ -259,13 +299,16 @@ function enrich(
       const review = row.entityId ? appr.reviews.get(row.entityId) : undefined;
       return {
         ...base,
-        subject: 'Your progress review is ready to sign',
+        subject: apprActorName(ctx, row)
+          ? `${apprActorName(ctx, row)} has prepared your progress review — ready to sign`
+          : 'Your progress review is ready to sign',
         link: portfolioTabLink(review?.enrolmentId, 'reviews', isStaff)
       };
     }
     case 'appr.review.due': {
       const review = row.entityId ? appr.reviews.get(row.entityId) : undefined;
-      const who = review?.learnerName ? `${review.learnerName}: ` : '';
+      const name = apprLearnerName(ctx, review?.enrolmentId, review?.learnerName);
+      const who = name ? `${name}: ` : '';
       return {
         ...base,
         subject: `Progress review due — ${who}apprenticeship`,
@@ -273,7 +316,11 @@ function enrich(
       };
     }
     case 'appr.gateway.ready': {
-      const who = row.entityId ? appr.enrolments?.get(row.entityId)?.learnerName : null;
+      const who = apprLearnerName(
+        ctx,
+        row.entityId ?? undefined,
+        row.entityId ? appr.enrolments?.get(row.entityId)?.learnerName : null
+      );
       return {
         ...base,
         subject: `Ready for gateway — ${who ?? 'apprentice'}`,
@@ -281,7 +328,11 @@ function enrich(
       };
     }
     case 'appr.onboarding.submitted': {
-      const who = row.entityId ? appr.enrolments?.get(row.entityId)?.learnerName : null;
+      const who = apprLearnerName(
+        ctx,
+        row.entityId ?? undefined,
+        row.entityId ? appr.enrolments?.get(row.entityId)?.learnerName : null
+      );
       return {
         ...base,
         subject: `Onboarding document uploaded — ${who ?? 'apprentice'}`,
@@ -291,16 +342,23 @@ function enrich(
     case 'appr.onboarding.reviewed': {
       const doc = row.entityId ? appr.onboardingDocs?.get(row.entityId) : undefined;
       const label = doc?.label ?? 'Onboarding document';
+      const reviewer = apprActorName(ctx, row);
       const subject =
         doc?.status === 'REJECTED'
-          ? `${label} needs re-uploading${doc.reviewNote ? ` — ${doc.reviewNote}` : ''}`
-          : `${label} approved`;
+          ? `${reviewer ? `${reviewer} sent back ${label} for re-upload` : `${label} needs re-uploading`}${doc.reviewNote ? ` — ${doc.reviewNote}` : ''}`
+          : reviewer
+            ? `${reviewer} approved ${label}`
+            : `${label} approved`;
       return { ...base, subject, link: portfolioTabLink(doc?.enrolmentId, 'onboarding', isStaff) };
     }
     case 'appr.resource.added':
       return { ...base, subject: 'New learning resources available', link: '/lms/apprenticeship/resources' };
     case 'appr.onboarding.complete': {
-      const who = row.entityId ? appr.enrolments?.get(row.entityId)?.learnerName : null;
+      const who = apprLearnerName(
+        ctx,
+        row.entityId ?? undefined,
+        row.entityId ? appr.enrolments?.get(row.entityId)?.learnerName : null
+      );
       return {
         ...base,
         subject: `Onboarding complete — ${who ?? 'apprentice'}`,
@@ -352,7 +410,10 @@ export async function getNotificationCentre(
     if (r.type === 'message.received' && r.entityId) {
       const t = threads.get(r.entityId);
       if (t) nameIds.add(actor.userId === t.tutorId ? t.learnerId : t.tutorId);
-    } else if (r.actorId && (r.type === 'submission.created' || r.type === 'result.recorded')) {
+    } else if (
+      r.actorId &&
+      (r.type === 'submission.created' || r.type === 'result.recorded' || r.type.startsWith('appr.'))
+    ) {
       nameIds.add(r.actorId);
     }
   }
@@ -381,6 +442,18 @@ export async function getNotificationCentre(
     onboardingDocs: onboardingDocIds.length ? await getOnboardingDocLinkTargets(onboardingDocIds) : new Map()
   };
 
+  // Apprenticeship privacy gate: a tutor sees a learner's name behind an appr.* row only while that learner is theirs.
+  let reachableEnrolments: Set<string> | null = null;
+  if (actor.role === 'TUTOR') {
+    const candidate = new Set<string>(enrolmentIds);
+    for (const v of evidence.values()) candidate.add(v.enrolmentId);
+    for (const v of appr.tasks.values()) candidate.add(v.enrolmentId);
+    for (const v of appr.reviews.values()) candidate.add(v.enrolmentId);
+    reachableEnrolments = candidate.size
+      ? await listEnrolmentIdsReachableByTutor(actor.userId, [...candidate])
+      : new Set<string>();
+  }
+
   // The recipient's home dashboard — where their broadcast banner + feed live (tutor → /caseload, else /lms).
   const homePath = actor.role === 'TUTOR' ? '/caseload' : '/lms';
 
@@ -393,7 +466,8 @@ export async function getNotificationCentre(
     allowedLearners,
     scopes,
     // A tutor is named-only via the allocation set; an Admin may see any name; nobody else is ever shown one.
-    mayNameLearners: actor.role === 'ADMIN'
+    mayNameLearners: actor.role === 'ADMIN',
+    reachableEnrolments
   };
   return { items: rows.map((r) => enrich(r, lessons, homePath, evidence, isStaff, appr, ctx)), unreadCount };
 }

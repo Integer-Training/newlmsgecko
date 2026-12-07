@@ -195,3 +195,27 @@ export async function getAllocationIdForPair(organizationId: string, tutorId: st
     .limit(1);
   return row?.id ?? null;
 }
+
+/**
+ * Of these enrolments, the ids whose learner this tutor CURRENTLY reaches (whole-learner allocation or programme
+ * assignment — tutorReachSql; a course-scoped link does not count). The bell uses it so a tutor is only ever shown a
+ * learner's name behind an apprenticeship notification while that learner is (still) theirs.
+ */
+export async function listEnrolmentIdsReachableByTutor(
+  tutorId: string,
+  enrolmentIds: string[],
+  client: DbOrTxClient = db
+): Promise<Set<string>> {
+  if (enrolmentIds.length === 0) return new Set();
+  const e = schema.apprEnrolment;
+  const rows = await client
+    .select({ id: e.id })
+    .from(e)
+    .where(
+      and(
+        inArray(e.id, enrolmentIds),
+        tutorReachSql('"appr_enrolment"."learner_id"', '"appr_enrolment"."programme_id"', tutorId)
+      )
+    );
+  return new Set(rows.map((r) => r.id));
+}

@@ -567,7 +567,7 @@ export async function createEvidence(actor: Actor, enrolmentId: string, input: E
     );
   } else if (status === 'ACCEPTED') {
     await notifySafely('evidence accepted', () =>
-      notifyEvidenceReviewed({ evidenceId, learnerId: enrolment.learnerId, outcome: 'ACCEPTED' })
+      notifyEvidenceReviewed({ evidenceId, learnerId: enrolment.learnerId, outcome: 'ACCEPTED', actorId: a.userId })
     );
   }
   return { evidence: result.evidence, summary: result.detail ? toProgressSummary(result.detail) : null };
@@ -744,6 +744,7 @@ export async function reviewEvidence(actor: Actor, evidenceId: string, input: Ev
   });
   await notifySafely('evidence reviewed', () =>
     notifyEvidenceReviewed({
+      actorId: a.userId,
       evidenceId,
       learnerId: evidence.learnerId,
       outcome: next === 'ACCEPTED' ? 'ACCEPTED' : 'REFERRED'

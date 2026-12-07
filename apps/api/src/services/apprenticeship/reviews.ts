@@ -182,7 +182,7 @@ export async function updateReview(actor: Actor, reviewId: string, input: Review
   await audit(actor, 'appr.review.updated', review.id, { fields: keys, status: to });
   if (to === 'AWAITING_SIGNATURES' && review.status !== 'AWAITING_SIGNATURES') {
     await notifySafely('review ready to sign', () =>
-      notifyReviewReadyToSign({ reviewId: review.id, learnerId: enrolment.learnerId })
+      notifyReviewReadyToSign({ reviewId: review.id, learnerId: enrolment.learnerId, actorId: a.userId })
     );
   }
   return shapeReview(updated, todayIso());

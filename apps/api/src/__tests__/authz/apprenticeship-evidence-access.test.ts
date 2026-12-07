@@ -663,7 +663,12 @@ describe('evidence notifications fire at each step of the loop (and never break 
   });
   it('a review tells the apprentice (accepted / referred)', async () => {
     expect((await call(EVIDENCE_ROUTES[8], 'admin')).status).toBe(200);
-    expect(notifyEvidenceReviewed).toHaveBeenCalledWith({ evidenceId: EV, learnerId: LRN, outcome: 'ACCEPTED' });
+    expect(notifyEvidenceReviewed).toHaveBeenCalledWith({
+      evidenceId: EV,
+      learnerId: LRN,
+      outcome: 'ACCEPTED',
+      actorId: 'u-admin'
+    });
     vi.mocked(notifyEvidenceReviewed).mockClear();
     const refer = {
       method: 'POST',
@@ -671,7 +676,12 @@ describe('evidence notifications fire at each step of the loop (and never break 
       body: { decision: 'REFER', criterionIds: [] }
     };
     expect((await call(refer, 'admin')).status).toBe(200);
-    expect(notifyEvidenceReviewed).toHaveBeenCalledWith({ evidenceId: EV, learnerId: LRN, outcome: 'REFERRED' });
+    expect(notifyEvidenceReviewed).toHaveBeenCalledWith({
+      evidenceId: EV,
+      learnerId: LRN,
+      outcome: 'REFERRED',
+      actorId: 'u-admin'
+    });
   });
   it('fixing referred evidence → the tutors are told again; a plain edit tells nobody', async () => {
     vi.mocked(q.getApprEvidence).mockResolvedValue({ ...EVIDENCE, status: 'REFERRED' } as never);

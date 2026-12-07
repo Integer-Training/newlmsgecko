@@ -89,6 +89,8 @@ export async function notifyOtjSubmitted(ctx: {
  * (`remainingSubmitted === 0`); with other logs still pending the alert stays.
  */
 export async function notifyOtjReviewed(ctx: {
+  /** Who validated / rejected it — named in the apprentice's bell (absent on older rows). */
+  actorId?: string | null;
   carrierEnrolmentId: string;
   learnerId: string;
   outcome: 'VALIDATED' | 'REJECTED';
@@ -99,6 +101,7 @@ export async function notifyOtjReviewed(ctx: {
   }
   await emitNotification({
     type: 'appr.otj.reviewed',
+    ...(ctx.actorId ? { actorId: ctx.actorId } : {}),
     recipients: [{ userId: ctx.learnerId }],
     entityType: ENROLMENT_ENTITY,
     entityId: ctx.carrierEnrolmentId
@@ -107,6 +110,8 @@ export async function notifyOtjReviewed(ctx: {
 
 /** Evidence accepted or referred → the apprentice. Marking also clears every tutor's "to mark" alert for it. */
 export async function notifyEvidenceReviewed(ctx: {
+  /** The marker — named in the apprentice's bell (absent on older rows). */
+  actorId?: string | null;
   evidenceId: string;
   learnerId: string;
   outcome: 'ACCEPTED' | 'REFERRED';
@@ -114,6 +119,7 @@ export async function notifyEvidenceReviewed(ctx: {
   await markNotificationsReadForEntity(EVIDENCE_ENTITY, ctx.evidenceId, ['appr.evidence.submitted']);
   await emitNotification({
     type: ctx.outcome === 'ACCEPTED' ? 'appr.evidence.accepted' : 'appr.evidence.referred',
+    ...(ctx.actorId ? { actorId: ctx.actorId } : {}),
     recipients: [{ userId: ctx.learnerId }],
     entityType: EVIDENCE_ENTITY,
     entityId: ctx.evidenceId
@@ -131,9 +137,14 @@ export async function notifyTasksAssigned(ctx: { taskId: string; learnerId: stri
 }
 
 /** A review moved to "awaiting signatures" → the apprentice, who signs it in their own view. */
-export async function notifyReviewReadyToSign(ctx: { reviewId: string; learnerId: string }): Promise<void> {
+export async function notifyReviewReadyToSign(ctx: {
+  reviewId: string;
+  learnerId: string;
+  actorId?: string | null;
+}): Promise<void> {
   await emitNotification({
     type: 'appr.review.sign',
+    ...(ctx.actorId ? { actorId: ctx.actorId } : {}),
     recipients: [{ userId: ctx.learnerId }],
     entityType: REVIEW_ENTITY,
     entityId: ctx.reviewId
