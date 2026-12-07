@@ -1,5 +1,6 @@
 import * as z from 'zod';
-import { APPR_OTJ_LOG_TITLE_MAX } from '../../constants/apprenticeship';
+import { APPR_OTJ_DETAILS_MAX, APPR_OTJ_LOG_TITLE_MAX, APPR_OTJ_NOTE_MAX } from '../../constants/apprenticeship';
+import { boundedText } from './text';
 
 // Apprenticeship Standard — off-the-job training log. "Not in the future" and ownership are enforced in the service.
 
@@ -11,7 +12,7 @@ export const ZOtjLogParam = z.object({ id: z.uuid(), logId: z.uuid() });
 
 export const ZOtjLogCreate = z.object({
   title,
-  details: z.string().trim().max(4000).optional(),
+  details: boundedText(APPR_OTJ_DETAILS_MAX, 'Details').optional(),
   logDate: isoDate,
   minutes,
   isOtj: z.boolean().default(true),
@@ -20,7 +21,7 @@ export const ZOtjLogCreate = z.object({
 
 export const ZOtjLogUpdate = z.object({
   title: title.optional(),
-  details: z.string().trim().max(4000).optional(),
+  details: boundedText(APPR_OTJ_DETAILS_MAX, 'Details').optional(),
   logDate: isoDate.optional(),
   minutes: minutes.optional(),
   isOtj: z.boolean().optional()
@@ -29,7 +30,7 @@ export const ZOtjLogUpdate = z.object({
 export const ZOtjLogReview = z
   .object({
     decision: z.enum(['VALIDATE', 'REJECT', 'REOPEN']),
-    note: z.string().trim().max(2000).optional(),
+    note: boundedText(APPR_OTJ_NOTE_MAX, 'Note').optional(),
     expectedStatus: z.enum(['SUBMITTED', 'VALIDATED', 'REJECTED'])
   })
   .refine((v) => v.decision !== 'REJECT' || (v.note && v.note.length > 0), {

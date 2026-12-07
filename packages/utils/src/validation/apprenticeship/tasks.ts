@@ -7,6 +7,7 @@ import {
 } from '../../constants/apprenticeship';
 import { toDayNumber } from '../../functions/apprenticeship-progress';
 import { ZEvidenceFile } from './enrolment';
+import { boundedText } from './text';
 
 /**
  * Validators for the Gecko Apprenticeships task plans + tasks API. Ownership (org / programme chain / file-key prefix)
@@ -71,7 +72,7 @@ export type TaskPlanPresignInput = z.infer<typeof ZTaskPlanPresign>;
 
 const itemFields = {
   title: trimmed(APPR_TASK_TITLE_MAX),
-  details: z.string().trim().max(APPR_EVIDENCE_DETAILS_MAX),
+  details: boundedText(APPR_EVIDENCE_DETAILS_MAX, 'Details'),
   typeKey: trimmed(100),
   sequence: z.number().int().min(0).max(100000),
   monthOffset: z.number().int().min(0).max(APPR_TASK_MONTH_OFFSET_MAX),

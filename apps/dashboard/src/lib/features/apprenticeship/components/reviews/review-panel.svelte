@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CharCount from '../shared/char-count.svelte';
   import { untrack } from 'svelte';
   import * as Sheet from '@cio/ui/base/sheet';
   import * as Dialog from '@cio/ui/base/dialog';
@@ -295,6 +296,7 @@
                 maxlength={10000}
                 disabled={busy}
               />
+              <CharCount value={progressSummary} max={10000} />
             {:else}
               <p class="text-sm whitespace-pre-wrap">{review.progressSummary || '—'}</p>
             {/if}
@@ -367,6 +369,7 @@
                 maxlength={10000}
                 disabled={busy}
               />
+              <CharCount value={tutorComment} max={10000} />
             {:else}
               <p class="text-sm whitespace-pre-wrap">{review.tutorComment || '—'}</p>
             {/if}
@@ -382,6 +385,7 @@
                 maxlength={10000}
                 disabled={busy}
               />
+              <CharCount value={employerComment} max={10000} />
             {:else}
               <p class="text-sm whitespace-pre-wrap">{review.employerComment || '—'}</p>
             {/if}
@@ -397,6 +401,7 @@
                 maxlength={10000}
                 disabled={busy}
               />
+              <CharCount value={learnerComment} max={10000} />
               <p class="text-xs text-(--muted-foreground)">Add your comment and save it before you sign.</p>
             {:else}
               <p class="text-sm whitespace-pre-wrap">

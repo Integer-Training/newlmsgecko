@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CharCount from '../shared/char-count.svelte';
   import { onMount, onDestroy } from 'svelte';
   import { RATE_LIMIT_MESSAGE } from '$lib/utils/services/api/rate-limit';
   import { Button } from '@cio/ui/base/button';
@@ -9,7 +10,7 @@
   import FileIcon from '@lucide/svelte/icons/file';
   import UploadIcon from '@lucide/svelte/icons/upload';
   import XIcon from '@lucide/svelte/icons/x';
-  import { APPR_NOTE_MAX, APPR_ONBOARDING_STATUS_LABELS } from '@cio/utils/constants/apprenticeship';
+  import { APPR_FEEDBACK_MAX, APPR_NOTE_MAX, APPR_ONBOARDING_STATUS_LABELS } from '@cio/utils/constants/apprenticeship';
   import { isOrgAdmin, isOrgTeamMember } from '$lib/utils/store/org';
   import { snackbar } from '$features/ui/snackbar/store';
   import {
@@ -363,6 +364,7 @@
                       placeholder="Optional: tell us why"
                       aria-label="Note about {item.type.label}"
                     />
+                    <CharCount value={noteDraft[id]} max={APPR_NOTE_MAX} />
                     <Button type="button" size="sm" loading={busy[id]} onclick={() => submitNotHeld(item)}>
                       Submit
                     </Button>
@@ -402,11 +404,12 @@
                 <div class="space-y-2">
                   <Textarea
                     bind:value={rejectNote[id]}
-                    maxlength={APPR_NOTE_MAX}
+                    maxlength={APPR_FEEDBACK_MAX}
                     rows={2}
                     placeholder="What needs fixing? The learner will see this."
                     aria-label="Reason for sending {item.type.label} back"
                   />
+                  <CharCount value={rejectNote[id]} max={APPR_FEEDBACK_MAX} />
                   <Button
                     type="button"
                     size="sm"

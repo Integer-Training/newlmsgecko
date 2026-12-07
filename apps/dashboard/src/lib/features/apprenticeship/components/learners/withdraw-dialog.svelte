@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CharCount from '../shared/char-count.svelte';
   import * as Dialog from '@cio/ui/base/dialog';
   import { Button } from '@cio/ui/base/button';
   import { Textarea } from '@cio/ui/base/textarea';
@@ -108,6 +109,7 @@
         aria-invalid={reasonError ? 'true' : undefined}
         aria-describedby={reasonError ? 'withdraw-reason-err' : undefined}
       />
+      <CharCount value={reason} max={2000} />
       {#if reasonError}<p id="withdraw-reason-err" role="alert" class="text-xs text-rose-600">{reasonError}</p>{/if}
     </div>
 

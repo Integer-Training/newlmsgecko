@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CharCount from '../../shared/char-count.svelte';
   import { onMount, tick, untrack } from 'svelte';
   import * as Dialog from '@cio/ui/base/dialog';
   import { Button } from '@cio/ui/base/button';
@@ -441,6 +442,7 @@
                 maxlength={APPR_RESOURCE_DESCRIPTION_MAX}
                 disabled={saving}
               />
+              <CharCount value={description} max={APPR_RESOURCE_DESCRIPTION_MAX} />
             </div>
           {:else}
             <p class="text-xs text-(--muted-foreground)">

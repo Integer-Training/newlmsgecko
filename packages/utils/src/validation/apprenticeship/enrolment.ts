@@ -3,12 +3,13 @@ import {
   APPR_EVIDENCE_DETAILS_MAX,
   APPR_EVIDENCE_TITLE_MAX,
   APPR_NOTE_KINDS,
-  APPR_NOTE_MAX,
+  APPR_FEEDBACK_MAX,
   APPR_PROGRAMME_TYPES,
   APPR_PROGRESS_STATUSES,
   APPR_UPLOAD_MAX_BYTES
 } from '../../constants/apprenticeship';
 import { toDayNumber } from '../../functions/apprenticeship-progress';
+import { boundedText, tooLongMessage } from './text';
 
 /**
  * Validators for the Gecko Apprenticeships enrolment + evidence API. Ownership (org / enrolment / programme chain,
@@ -156,13 +157,17 @@ export const ZEvidenceFile = z.object({
 export type EvidenceFileInput = z.infer<typeof ZEvidenceFile>;
 
 const ZEvidenceNoteInput = z.object({
-  body: trimmed(APPR_NOTE_MAX),
+  body: z
+    .string()
+    .trim()
+    .min(1, { message: 'Write a note first' })
+    .max(APPR_FEEDBACK_MAX, { message: tooLongMessage('Feedback', APPR_FEEDBACK_MAX) }),
   kind: z.enum(APPR_NOTE_KINDS).default('GENERAL')
 });
 
 const evidenceFields = {
   title: trimmed(APPR_EVIDENCE_TITLE_MAX),
-  details: z.string().trim().max(APPR_EVIDENCE_DETAILS_MAX),
+  details: boundedText(APPR_EVIDENCE_DETAILS_MAX, 'Details'),
   typeKey: trimmed(100),
   minutes: z.number().int().min(0).max(100000),
   includeOtj: z.boolean(),

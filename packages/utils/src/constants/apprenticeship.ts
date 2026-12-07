@@ -41,6 +41,15 @@ export type ApprMappingSource = (typeof APPR_MAPPING_SOURCES)[number];
 export const APPR_EVIDENCE_TITLE_MAX = 50;
 export const APPR_EVIDENCE_DETAILS_MAX = 10000;
 export const APPR_NOTE_MAX = 5000;
+/** Evidence notes + marking/IQA/onboarding review feedback (same 20,000 as course marking feedback). Columns are text. */
+export const APPR_FEEDBACK_MAX = 20000;
+/** Progress-review text fields (progress summary, tutor/employer/learner comments). */
+export const APPR_REVIEW_TEXT_MAX = 10000;
+/** OTJ log details / validation note. */
+export const APPR_OTJ_DETAILS_MAX = 4000;
+export const APPR_OTJ_NOTE_MAX = 2000;
+/** Gateway tick note. */
+export const APPR_GATEWAY_NOTE_MAX = 500;
 
 /** Default evidence types, seeded per org on first use (admin can rename / hide / add). */
 export const APPR_DEFAULT_EVIDENCE_TYPES: readonly { key: string; label: string }[] = [
@@ -258,7 +267,7 @@ export const APPR_IQA_OUTCOME_LABELS: Record<ApprIqaOutcome, string> = {
 export const APPR_IQA_TARGET_PCT_DEFAULT = 10;
 /** Most samples one "Suggest sample" run may create. */
 export const APPR_IQA_SUGGEST_MAX = 100;
-export const APPR_IQA_FEEDBACK_MAX = 5000;
+export const APPR_IQA_FEEDBACK_MAX = 20000;
 
 // ── Apprenticeship Standard (programme types, pairing, OTJ log) ──
 

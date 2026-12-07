@@ -1,11 +1,16 @@
 import * as z from 'zod';
-import { APPR_ONBOARDING_FILES_MAX, APPR_ONBOARDING_LABEL_MAX, APPR_NOTE_MAX } from '../../constants/apprenticeship';
+import {
+  APPR_ONBOARDING_FILES_MAX,
+  APPR_ONBOARDING_LABEL_MAX,
+  APPR_FEEDBACK_MAX
+} from '../../constants/apprenticeship';
 import { ZEvidenceFile } from './enrolment';
+import { boundedText } from './text';
 
 // Gecko Apprenticeships — onboarding documents. Ownership (org / enrolment / file-key prefix) is checked in the services.
 
 const trimmed = (max: number) => z.string().trim().min(1).max(max);
-const note = z.string().trim().max(APPR_NOTE_MAX);
+const note = boundedText(APPR_FEEDBACK_MAX, 'Note');
 
 export const ZOnboardingEnrolmentParam = z.object({ id: z.uuid() });
 export const ZOnboardingDocParam = z.object({ id: z.uuid(), docTypeId: z.uuid() });

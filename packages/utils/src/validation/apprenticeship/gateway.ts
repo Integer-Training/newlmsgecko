@@ -3,9 +3,11 @@ import {
   APPR_EPA_RESULTS,
   APPR_GATEWAY_ITEMS_MAX,
   APPR_GATEWAY_ITEM_KINDS,
+  APPR_GATEWAY_NOTE_MAX,
   APPR_GLH_LOG_MAX_MINUTES
 } from '../../constants/apprenticeship';
 import { toDayNumber } from '../../functions/apprenticeship-progress';
+import { boundedText } from './text';
 
 /** Validators for the Gecko Apprenticeships GLH log, gateway checklist and EPA API. State rules live in the services. */
 
@@ -19,7 +21,7 @@ export const ZGlhLogIdParam = z.object({ id: z.uuid(), logId: z.uuid() });
 export const ZGlhLogCreate = z.object({
   minutes: z.number().int().min(1).max(APPR_GLH_LOG_MAX_MINUTES),
   logDate: isoDate,
-  note: z.string().trim().max(500).nullish()
+  note: boundedText(APPR_GATEWAY_NOTE_MAX, 'Note').nullish()
 });
 export type GlhLogCreateInput = z.infer<typeof ZGlhLogCreate>;
 
@@ -57,7 +59,7 @@ export type GatewayChecklistPutInput = z.infer<typeof ZGatewayChecklistPut>;
 // ── Gateway ticks + EPA ──
 
 export const ZGatewayItemParam = z.object({ id: z.uuid(), key: z.string().min(1).max(40) });
-export const ZGatewayTick = z.object({ done: z.boolean(), note: z.string().trim().max(500).nullish() });
+export const ZGatewayTick = z.object({ done: z.boolean(), note: boundedText(APPR_GATEWAY_NOTE_MAX, 'Note').nullish() });
 export type GatewayTickInput = z.infer<typeof ZGatewayTick>;
 
 export const ZEpaUpdate = z

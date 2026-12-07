@@ -6,6 +6,7 @@ import {
   APPR_RESOURCE_TITLE_MAX,
   APPR_UPLOAD_MAX_BYTES
 } from '../../constants/apprenticeship';
+import { boundedText } from './text';
 
 /**
  * Validators for apprenticeship resources (learning resources + workbooks). Org/programme ownership, file type per
@@ -13,7 +14,7 @@ import {
  */
 
 const title = z.string().trim().min(1).max(APPR_RESOURCE_TITLE_MAX);
-const description = z.string().trim().max(APPR_RESOURCE_DESCRIPTION_MAX);
+const description = boundedText(APPR_RESOURCE_DESCRIPTION_MAX, 'Description');
 
 export const ZResourceIdParam = z.object({ id: z.uuid() });
 export const ZProgrammeResourceParam = z.object({ id: z.uuid() });

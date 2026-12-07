@@ -1,5 +1,6 @@
 import * as z from 'zod';
-import { APPR_REVIEW_TARGETS_MAX } from '../../constants/apprenticeship';
+import { APPR_REVIEW_TARGETS_MAX, APPR_REVIEW_TEXT_MAX } from '../../constants/apprenticeship';
+import { boundedText } from './text';
 import { toDayNumber } from '../../functions/apprenticeship-progress';
 
 /** Validators for the Gecko Apprenticeships progress-review API. Lifecycle + lock rules live in the service. */
@@ -8,7 +9,7 @@ const trimmed = (max: number) => z.string().trim().min(1).max(max);
 const isoDate = z.string().refine((v) => /^\d{4}-\d{2}-\d{2}$/.test(v) && toDayNumber(v) !== null, {
   message: 'Use a valid date (YYYY-MM-DD)'
 });
-const longText = z.string().trim().max(10000);
+const longText = boundedText(APPR_REVIEW_TEXT_MAX, 'This comment');
 
 export const ZReviewIdParam = z.object({ id: z.uuid() });
 

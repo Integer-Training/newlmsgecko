@@ -1,10 +1,11 @@
 <script lang="ts">
+  import CharCount from '../shared/char-count.svelte';
   import { Button } from '@cio/ui/base/button';
   import { Textarea } from '@cio/ui/base/textarea';
   import * as Table from '@cio/ui/base/table';
   import FileIcon from '@lucide/svelte/icons/file';
   import PencilIcon from '@lucide/svelte/icons/pencil';
-  import { APPR_NOTE_MAX } from '@cio/utils/constants/apprenticeship';
+  import { APPR_FEEDBACK_MAX } from '@cio/utils/constants/apprenticeship';
   import { snackbar } from '$features/ui/snackbar/store';
   import {
     evidenceApi,
@@ -190,7 +191,8 @@
   {#if detail.permissions.canReview}
     <section class="space-y-2" aria-label="Review">
       <label for="review-note" class="text-sm font-semibold">Note to the learner (optional)</label>
-      <Textarea id="review-note" class="min-h-[72px]!" maxlength={APPR_NOTE_MAX} bind:value={note} />
+      <Textarea id="review-note" class="min-h-[72px]!" maxlength={APPR_FEEDBACK_MAX} bind:value={note} />
+      <CharCount value={note} max={APPR_FEEDBACK_MAX} />
       {#if error}
         <p
           role="alert"

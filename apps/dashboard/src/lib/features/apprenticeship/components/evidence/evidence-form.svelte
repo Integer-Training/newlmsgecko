@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CharCount from '../shared/char-count.svelte';
   import { isOrgTeamMember } from '$lib/utils/store/org';
   import { onMount } from 'svelte';
   import { Button } from '@cio/ui/base/button';
@@ -240,6 +241,7 @@
   <div class="space-y-1">
     <label for="ev-details" class="text-sm font-medium">Details</label>
     <Textarea id="ev-details" class="min-h-[96px]!" bind:value={details} maxlength={APPR_EVIDENCE_DETAILS_MAX} />
+    <CharCount value={details} max={APPR_EVIDENCE_DETAILS_MAX} />
   </div>
 
   <div class="grid grid-cols-2 items-end gap-3 sm:grid-cols-4">
@@ -349,6 +351,7 @@
   <div class="space-y-1">
     <label for="ev-note" class="text-sm font-medium">Note (optional)</label>
     <Textarea id="ev-note" class="min-h-[64px]!" bind:value={note} maxlength={APPR_NOTE_MAX} />
+    <CharCount value={note} max={APPR_NOTE_MAX} />
     <label class="flex items-center gap-2 text-sm">
       <Checkbox bind:checked={auditNote} />
       Audit note

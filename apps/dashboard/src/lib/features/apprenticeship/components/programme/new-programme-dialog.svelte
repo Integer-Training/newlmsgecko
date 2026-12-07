@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CharCount from '../shared/char-count.svelte';
   import { goto } from '$app/navigation';
   import * as Dialog from '@cio/ui/base/dialog';
   import * as Select from '@cio/ui/base/select';
@@ -174,6 +175,7 @@
         <div class="space-y-1">
           <label for="np-desc" class="text-sm font-medium">Description</label>
           <Textarea id="np-desc" bind:value={description} rows={3} maxlength={5000} />
+          <CharCount value={description} max={5000} />
         </div>
 
         <Dialog.Footer class="mt-2">

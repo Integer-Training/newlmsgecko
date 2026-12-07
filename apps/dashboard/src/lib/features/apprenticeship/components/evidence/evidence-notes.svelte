@@ -1,8 +1,9 @@
 <script lang="ts">
+  import CharCount from '../shared/char-count.svelte';
   import { Button } from '@cio/ui/base/button';
   import { Checkbox } from '@cio/ui/base/checkbox';
   import { Textarea } from '@cio/ui/base/textarea';
-  import { APPR_NOTE_MAX } from '@cio/utils/constants/apprenticeship';
+  import { APPR_FEEDBACK_MAX } from '@cio/utils/constants/apprenticeship';
   import { evidenceApi, type EvidenceNote } from '../../api/evidence.svelte';
   import { fmtDate } from '../shared/format';
 
@@ -82,9 +83,10 @@
       id="note-body-{evidenceId}"
       class="min-h-[64px]!"
       placeholder="Add a note…"
-      maxlength={APPR_NOTE_MAX}
+      maxlength={APPR_FEEDBACK_MAX}
       bind:value={body}
     />
+    <CharCount value={body} max={APPR_FEEDBACK_MAX} />
     <div class="flex items-center justify-between gap-2">
       <label class="flex items-center gap-2 text-sm">
         <Checkbox bind:checked={audit} />

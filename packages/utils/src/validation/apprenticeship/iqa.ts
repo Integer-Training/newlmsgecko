@@ -1,4 +1,5 @@
 import * as z from 'zod';
+import { boundedText } from './text';
 import { APPR_IQA_FEEDBACK_MAX, APPR_IQA_SUGGEST_MAX, APPR_PROGRAMME_TYPES } from '../../constants/apprenticeship';
 
 /** Validators for Gecko Apprenticeships IQA sampling, the summary dashboard and the PDF portfolio report. */
@@ -41,7 +42,7 @@ export type IqaSuggestInput = z.infer<typeof ZIqaSuggest>;
 export const ZIqaDecide = z
   .object({
     outcome: z.enum(['AGREE', 'DISAGREE']),
-    feedback: z.string().trim().max(APPR_IQA_FEEDBACK_MAX).nullish(),
+    feedback: boundedText(APPR_IQA_FEEDBACK_MAX, 'Feedback').nullish(),
     expectedOutcome: z.enum(['PENDING', 'AGREE', 'DISAGREE']),
     expectedDecidedAt: z.string().max(64).nullish()
   })

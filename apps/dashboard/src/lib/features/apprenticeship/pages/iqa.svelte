@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CharCount from '../components/shared/char-count.svelte';
   import { onMount } from 'svelte';
   import { page as appPage } from '$app/state';
   import * as Page from '@cio/ui/base/page';
@@ -597,6 +598,7 @@
             >Feedback for the assessor{decision === 'DISAGREE' ? ' (required)' : ''}</label
           >
           <Textarea id="iqa-feedback" rows={5} maxlength={APPR_IQA_FEEDBACK_MAX} bind:value={feedback} />
+          <CharCount value={feedback} max={APPR_IQA_FEEDBACK_MAX} />
         </div>
         <p class="text-xs text-(--muted-foreground)">
           Disagree does not change the evidence status — refer the evidence from the portfolio if needed.

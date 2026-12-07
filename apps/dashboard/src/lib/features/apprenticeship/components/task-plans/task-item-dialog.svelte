@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CharCount from '../shared/char-count.svelte';
   import { onMount, untrack } from 'svelte';
   import * as Dialog from '@cio/ui/base/dialog';
   import { Button } from '@cio/ui/base/button';
@@ -206,6 +207,7 @@
       <div class="space-y-1">
         <label for="ti-details" class="text-sm font-medium">Details</label>
         <Textarea id="ti-details" class="min-h-[96px]!" bind:value={details} maxlength={APPR_EVIDENCE_DETAILS_MAX} />
+        <CharCount value={details} max={APPR_EVIDENCE_DETAILS_MAX} />
       </div>
 
       <fieldset class="space-y-2">

@@ -6,6 +6,8 @@
   import { snackbar } from '$features/ui/snackbar/store';
   import { evidenceIqaApi, type EvidenceIqaSample } from '../../api/evidence-iqa.svelte';
   import { fmtDate } from '../shared/format';
+  import CharCount from '../shared/char-count.svelte';
+  import { APPR_IQA_FEEDBACK_MAX } from '@cio/utils/constants/apprenticeship';
 
   // IQA section of the evidence sheet — STAFF ONLY (the API 404s for a learner, so the parent never mounts this for one).
   // Admin samples reviewed evidence and agrees / disagrees; the assessor acknowledges. A disagree never changes the
@@ -158,10 +160,11 @@
         <textarea
           class="border-input bg-background w-full rounded-md border px-3 py-2 text-sm"
           rows="3"
-          maxlength="5000"
+          maxlength={APPR_IQA_FEEDBACK_MAX}
           placeholder={choice === 'DISAGREE' ? 'Feedback for the assessor (required)' : 'Feedback (optional)'}
           bind:value={feedback}
         ></textarea>
+        <CharCount value={feedback} max={APPR_IQA_FEEDBACK_MAX} />
         <p class="text-xs text-(--muted-foreground)">Disagree does not change the evidence status.</p>
         <div class="flex gap-2">
           <Button size="sm" disabled={busy} onclick={doDecide}>{pending ? 'Save decision' : 'Save change'}</Button>

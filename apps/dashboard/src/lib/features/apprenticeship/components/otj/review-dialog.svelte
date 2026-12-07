@@ -1,4 +1,5 @@
 <script lang="ts">
+  import CharCount from '../shared/char-count.svelte';
   import * as Dialog from '@cio/ui/base/dialog';
   import { Button } from '@cio/ui/base/button';
   import { Textarea } from '@cio/ui/base/textarea';
@@ -67,6 +68,7 @@
           Note {needsNote ? '(required)' : '(optional)'}
         </label>
         <Textarea id="otj-review-note" class="min-h-[96px]!" bind:value={note} maxlength={1000} />
+        <CharCount value={note} max={1000} />
       </div>
       {#if error}<p role="alert" class="text-sm text-rose-600">{error}</p>{/if}
       <Dialog.Footer>
