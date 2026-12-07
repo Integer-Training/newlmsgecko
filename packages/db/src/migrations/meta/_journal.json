@@ -288,6 +288,13 @@
       "when": 1796053704338,
       "tag": "0040_appr_indexes",
       "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796646626883,
+      "tag": "0041_perf_indexes",
+      "breakpoints": true
     }
   ]
 }
