@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({ zsets: new Map<string, number[]>(), evalCalls:
 
 // In-memory emulation of the Lua script's semantics (trim, count, add only when allowed).
 const fakeRedis = vi.hoisted(() => ({
+  isReady: true,
   eval: async (_s: string, o: { keys: string[]; arguments: string[] }) => {
     state.evalCalls++;
     if (state.fail) throw new Error('redis down');
@@ -29,7 +30,7 @@ vi.mock('@cio/core/config/env', () => ({ env: { NODE_ENV: 'production', PRIVATE_
 vi.mock('@hono/node-server/conninfo', () => ({ getConnInfo: () => ({ remote: { address: '9.9.9.9' } }) }));
 
 import { RedisRateLimiter } from '@api/utils/redis/limiter';
-import rateLimiter, { resolveRateLimitBucket } from '@api/middlewares/rate-limiter';
+import rateLimiter, { resolveRateLimitBucket, resetRateLimitBreaker } from '@api/middlewares/rate-limiter';
 
 function makeApp(user?: { id: string }) {
   const app = new Hono();
@@ -43,6 +44,7 @@ function makeApp(user?: { id: string }) {
 }
 
 beforeEach(() => {
+  resetRateLimitBreaker();
   state.zsets.clear();
   state.evalCalls = 0;
   state.fail = false;
@@ -86,14 +88,14 @@ describe('bucket selection', () => {
     expect(resolveRateLimitBucket(ctx('GET', '/organization')).max).toBe(500);
   });
 
-  it('auth POST paths -> ip:auth 30, even for signed-in users', () => {
+  it('auth POST paths -> ip:auth 300, even for signed-in users', () => {
     for (const p of [
       '/api/auth/sign-in/email',
       '/api/auth/sign-up/email',
       '/api/auth/forget-password',
       '/api/auth/reset-password'
     ])
-      expect(resolveRateLimitBucket(ctx('POST', p))).toEqual({ key: 'ip:auth:9.9.9.9', max: 30 });
+      expect(resolveRateLimitBucket(ctx('POST', p))).toEqual({ key: 'ip:auth:9.9.9.9', max: 300 });
     expect(resolveRateLimitBucket(ctx('GET', '/api/auth/sign-in/email')).key).toBe('ip:9.9.9.9');
   });
 });

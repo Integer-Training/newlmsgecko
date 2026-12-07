@@ -53,6 +53,8 @@ export const JOB_NAMES = {
     systemEventPurge: 'system-event-purge',
     apprUploadCleanup: 'appr-upload-cleanup',
     apprTaskOverdueScan: 'appr-task-overdue-scan',
-    apprReviewDueScan: 'appr-review-due-scan'
+    apprReviewDueScan: 'appr-review-due-scan',
+    complianceExpiryScan: 'compliance-expiry-scan',
+    complianceReminderScan: 'compliance-reminder-scan'
   }
 } as const;

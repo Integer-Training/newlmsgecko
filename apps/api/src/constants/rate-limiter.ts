@@ -39,5 +39,8 @@ function envInt(name: string, fallback: number): number {
 /** Per-user budgets (per minute). Overridable via env for local testing. */
 export const RATE_LIMIT_READ_PER_MIN = envInt('RATE_LIMIT_READ_PER_MIN', 600);
 export const RATE_LIMIT_WRITE_PER_MIN = envInt('RATE_LIMIT_WRITE_PER_MIN', 120);
-/** Unauthenticated sign-in / sign-up / password-reset budget per IP (per minute). */
-export const RATE_LIMIT_AUTH_PER_MIN = envInt('RATE_LIMIT_AUTH_PER_MIN', 30);
+/**
+ * Unauthenticated sign-in / sign-up / password-reset budget per IP (per minute). Deliberately generous (a whole
+ * classroom or office shares one IP); per-account brute force is limited by the failure-only throttle instead.
+ */
+export const RATE_LIMIT_AUTH_PER_MIN = envInt('RATE_LIMIT_AUTH_PER_MIN', 300);
