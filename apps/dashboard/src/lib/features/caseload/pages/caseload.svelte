@@ -311,6 +311,13 @@
             <Table.Row>
               <Table.Cell class="font-medium whitespace-normal!">
                 <a href={`/caseload/${learner.learnerId}`} class="hover:underline">{learner.name || 'Learner'}</a>
+                {#if learner.courses?.length}
+                  <div class="mt-1 flex flex-wrap gap-1">
+                    {#each learner.courses as c (c.courseId)}
+                      <Badge variant="outline" class="max-w-full truncate text-xs font-normal">{c.title}</Badge>
+                    {/each}
+                  </div>
+                {/if}
               </Table.Cell>
               <Table.Cell class="text-muted-foreground hidden break-all whitespace-normal! md:table-cell"
                 >{learner.email ?? ''}</Table.Cell

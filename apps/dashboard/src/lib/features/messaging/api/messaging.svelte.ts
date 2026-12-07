@@ -35,6 +35,8 @@ export interface MyLearner {
   learnerId: string;
   name: string;
   email: string | null;
+  /** The courses you handle for this learner. */
+  courses?: { courseId: string; title: string }[];
 }
 
 export interface PreviousThread {

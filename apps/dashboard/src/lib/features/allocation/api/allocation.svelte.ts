@@ -60,6 +60,8 @@ class AllocationApi extends BaseApiWithErrors {
   total = $state(0);
   totalPages = $state(1);
   search = $state('');
+  /** Last single-course switch refusal (e.g. the apprenticeship tutor cannot be switched for one course); shown inline. */
+  switchCourseError = $state('');
 
   // Latest-request guard: a slow earlier response must not overwrite a newer search/page.
   private listReqId = 0;
@@ -130,8 +132,11 @@ class AllocationApi extends BaseApiWithErrors {
     fromTutorId: string;
     toTutorId: string;
     reason?: string;
+    /** Switch only this course (default: all of the learner's courses). */
+    courseId?: string;
   }): Promise<'ok' | 'stale' | 'error'> {
     let outcome: 'ok' | 'stale' | 'error' = 'error';
+    this.switchCourseError = '';
     await this.execute<typeof classroomio.organization.allocations.switch.$post>({
       requestFn: () => classroomio.organization.allocations.switch.$post({ json: input }),
       logContext: 'switching tutor',
@@ -146,6 +151,9 @@ class AllocationApi extends BaseApiWithErrors {
           outcome = 'stale';
           snackbar.error("This learner's tutor has already changed — refreshing");
           this.list();
+        } else if (msg && input.courseId && /single course|apprenticeship tutor/i.test(msg)) {
+          // Refused for this one course (409, field courseId): shown inline in the dialog, no toast.
+          this.switchCourseError = msg;
         } else if (msg) snackbar.error(msg);
       }
     });

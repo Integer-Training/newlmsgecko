@@ -174,6 +174,13 @@
               {#if learner.email}
                 <span class="text-muted-foreground truncate text-xs">{learner.email}</span>
               {/if}
+              {#if learner.courses?.length}
+                <span class="mt-0.5 flex flex-wrap gap-1">
+                  {#each learner.courses as c (c.courseId)}
+                    <span class="bg-muted max-w-full truncate rounded px-1.5 py-0.5 text-[11px]">{c.title}</span>
+                  {/each}
+                </span>
+              {/if}
             </li>
           {/each}
         </ul>

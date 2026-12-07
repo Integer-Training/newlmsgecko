@@ -7,6 +7,42 @@ import { errorText } from '$lib/utils/services/api/error-message';
 // "Send login" (regenerates + reveals a new temp password), and suspend/reactivate. All endpoints are
 // Admin-only (the API enforces it). Reads mirror the announcements client — `this.execute` + a singleton.
 
+export interface CourseTutorRef {
+  tutorId: string;
+  name: string | null;
+  /** ACTIVE | DEACTIVATED (a deactivated tutor is shown, flagged, but cannot be newly picked). */
+  status: string | null;
+}
+
+export interface LearnerCourseRow {
+  courseId: string;
+  title: string;
+  status: 'enrolled' | 'withdrawn';
+  /** Tutor(s) whose link currently covers this course. */
+  tutors: CourseTutorRef[];
+  /** The course team (pool the tutor select offers). */
+  teamTutors: CourseTutorRef[];
+}
+
+export interface AssignableCourseRow {
+  courseId: string;
+  title: string;
+  previouslyEnrolled: boolean;
+  teamTutors: CourseTutorRef[];
+}
+
+/** GET /organization/management/learners/:memberId/courses */
+export interface LearnerCoursesView {
+  version: string;
+  learner: { memberId: number; profileId: string; name: string | null };
+  courses: LearnerCourseRow[];
+  assignable: AssignableCourseRow[];
+  /** The learner apprenticeship (named) tutor ids: linked for every course, never narrowed here. */
+  namedTutorIds: string[];
+}
+
+export type ApiOutcome<T> = { ok: true; data: T } | { ok: false; message: string; conflict: boolean };
+
 export interface LearnerMgmtRow {
   memberId: number;
   userId: string;
@@ -17,7 +53,7 @@ export interface LearnerMgmtRow {
   tutorName: string | null;
   /** All allocated tutors, oldest first (tutorName = the first). */
   tutors: { tutorId: string; name: string | null }[];
-  courses: { courseId: string; title: string }[];
+  courses: { courseId: string; title: string; tutors?: CourseTutorRef[]; noTutor?: boolean }[];
   courseCount: number;
   /** Derived: regular courses, apprenticeship records, or both. */
   kind?: 'course' | 'apprentice' | 'both';
@@ -31,7 +67,7 @@ export interface LearnerManagement {
 }
 
 export interface ManagementOptions {
-  courses: { courseId: string; title: string | null }[];
+  courses: { courseId: string; title: string | null; teamTutorIds?: string[] }[];
   tutors: { id: string; name: string | null; email: string | null }[];
 }
 
@@ -39,8 +75,7 @@ export interface CreateLearnerInput {
   firstName: string;
   lastName: string;
   email: string;
-  courseId: string;
-  tutorId: string;
+  enrolments: { courseId: string; tutorId: string }[];
 }
 
 export interface RevealedCredentials {
@@ -146,6 +181,71 @@ class LearnerManagementApi extends BaseApi {
     } finally {
       this.busyMemberId = null;
     }
+  }
+
+  /** Load one learner's courses + tutors for the Manage courses dialog. Errors are returned, not toasted. */
+  async getLearnerCourses(memberId: number): Promise<ApiOutcome<LearnerCoursesView>> {
+    let out: ApiOutcome<LearnerCoursesView> = { ok: false, message: errorText(null), conflict: false };
+    await this.execute<(typeof classroomio.organization.management.learners)[':memberId']['courses']['$get']>({
+      requestFn: () =>
+        classroomio.organization.management.learners[':memberId'].courses.$get({
+          param: { memberId: String(memberId) }
+        }),
+      logContext: 'loading learner courses',
+      onSuccess: (result) => {
+        out = { ok: true, data: result.data as LearnerCoursesView };
+      },
+      onError: (result) => {
+        out = { ok: false, message: errorText(result), conflict: false };
+      }
+    });
+    return out;
+  }
+
+  /** Save the full desired course list (declarative). A stale version comes back as conflict=true. */
+  async setLearnerCourses(
+    memberId: number,
+    version: string,
+    courses: { courseId: string; tutorId: string }[]
+  ): Promise<ApiOutcome<LearnerCoursesView>> {
+    let out: ApiOutcome<LearnerCoursesView> = { ok: false, message: errorText(null), conflict: false };
+    await this.execute<(typeof classroomio.organization.management.learners)[':memberId']['courses']['$put']>({
+      requestFn: () =>
+        classroomio.organization.management.learners[':memberId'].courses.$put({
+          param: { memberId: String(memberId) },
+          json: { version, courses }
+        }),
+      logContext: 'saving learner courses',
+      onSuccess: (result) => {
+        out = { ok: true, data: result.data as LearnerCoursesView };
+        this.load();
+      },
+      onError: (result) => {
+        const message = errorText(result);
+        out = { ok: false, message, conflict: /changed by someone else/i.test(message) };
+      }
+    });
+    return out;
+  }
+
+  /** Add an existing active tutor to a course's team (idempotent). Returns the course's fresh team list. */
+  async addTutorToCourse(courseId: string, tutorId: string): Promise<ApiOutcome<CourseTutorRef[]>> {
+    let out: ApiOutcome<CourseTutorRef[]> = { ok: false, message: errorText(null), conflict: false };
+    await this.execute<(typeof classroomio.organization.management.courses)[':courseId']['team']['$post']>({
+      requestFn: () =>
+        classroomio.organization.management.courses[':courseId'].team.$post({
+          param: { courseId },
+          json: { tutorId }
+        }),
+      logContext: 'adding tutor to course',
+      onSuccess: (result) => {
+        out = { ok: true, data: (result.data as { teamTutors: CourseTutorRef[] }).teamTutors };
+      },
+      onError: (result) => {
+        out = { ok: false, message: errorText(result), conflict: false };
+      }
+    });
+    return out;
   }
 
   clearConflict() {

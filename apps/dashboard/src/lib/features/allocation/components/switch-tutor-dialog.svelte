@@ -1,6 +1,7 @@
 <script lang="ts">
   import * as Dialog from '@cio/ui/base/dialog';
   import * as RadioGroup from '@cio/ui/base/radio-group';
+  import * as Select from '@cio/ui/base/select';
   import { Button } from '@cio/ui/base/button';
   import PersonPicker from '$features/allocation/components/person-picker.svelte';
   import { allocationApi, type AssignablePerson } from '$features/allocation/api/allocation.svelte';
@@ -14,15 +15,20 @@
     learner: { id: string; name: string } | null;
     /** The learner's current tutors (oldest first). */
     tutors: { tutorId: string; name: string | null }[];
+    /** The learner's courses. With 2+, an optional "Which course?" selector appears. */
+    courses?: { courseId: string; title: string }[];
     onDone?: () => void;
   }
 
-  let { open = $bindable(), learner, tutors, onDone }: Props = $props();
+  let { open = $bindable(), learner, tutors, courses = [], onDone }: Props = $props();
 
   let fromTutorId = $state('');
   let target = $state<AssignablePerson | null>(null);
   let reason = $state('');
+  const ALL_COURSES = 'all';
+  let courseScope = $state(ALL_COURSES);
   let busy = $state(false);
+  let switchError = $state('');
 
   const assignMode = $derived(tutors.length === 0);
   const fromTutor = $derived(tutors.find((t) => t.tutorId === fromTutorId) ?? null);
@@ -35,16 +41,26 @@
     fromTutorId = tutors.length === 1 ? tutors[0].tutorId : '';
     target = null;
     reason = '';
+    courseScope = ALL_COURSES;
+    switchError = '';
   });
 
   // Hides tutors the learner already has, so the current/co-tutor can't be picked.
   const searchTutors = (q: string) => allocationApi.searchPeople('tutor', q, learner?.id);
+
+  const showCourseScope = $derived(!assignMode && courses.length >= 2);
+  const courseScopeLabel = $derived(
+    courseScope === ALL_COURSES
+      ? 'All courses'
+      : (courses.find((c) => c.courseId === courseScope)?.title ?? 'All courses')
+  );
 
   const canSubmit = $derived(!!learner && !!target && (assignMode || !!fromTutorId));
 
   async function submit() {
     if (!learner || !target || busy) return;
     busy = true;
+    switchError = '';
     try {
       if (assignMode) {
         const ok = await allocationApi.create({ tutorId: target.userId, learnerId: learner.id });
@@ -58,11 +74,14 @@
         learnerId: learner.id,
         fromTutorId,
         toTutorId: target.userId,
-        reason: reason.trim() || undefined
+        reason: reason.trim() || undefined,
+        courseId: showCourseScope && courseScope !== ALL_COURSES ? courseScope : undefined
       });
       if (res === 'ok' || res === 'stale') {
         open = false;
         onDone?.();
+      } else if (allocationApi.switchCourseError) {
+        switchError = allocationApi.switchCourseError;
       }
     } finally {
       busy = false;
@@ -110,6 +129,25 @@
           search={searchTutors}
         />
       </div>
+
+      {#if showCourseScope}
+        <div class="space-y-1">
+          <label for="switch-course" class="text-sm font-medium">Which course?</label>
+          <Select.Root type="single" bind:value={courseScope}>
+            <Select.Trigger id="switch-course" class="ui:w-full">{courseScopeLabel}</Select.Trigger>
+            <Select.Content>
+              <Select.Item value={ALL_COURSES}>All courses</Select.Item>
+              {#each courses as c (c.courseId)}
+                <Select.Item value={c.courseId}>{c.title}</Select.Item>
+              {/each}
+            </Select.Content>
+          </Select.Root>
+          <p class="ui:text-muted-foreground text-xs">Choose one course to switch the tutor for that course only.</p>
+          {#if switchError}
+            <p class="text-sm text-red-600" role="alert">{switchError}</p>
+          {/if}
+        </div>
+      {/if}
 
       {#if !assignMode}
         <div class="space-y-1">

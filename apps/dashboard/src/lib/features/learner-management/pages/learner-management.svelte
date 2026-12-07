@@ -16,6 +16,7 @@
   import LogInIcon from '@lucide/svelte/icons/log-in';
   import ArrowLeftRightIcon from '@lucide/svelte/icons/arrow-left-right';
   import PencilIcon from '@lucide/svelte/icons/pencil';
+  import BookOpenIcon from '@lucide/svelte/icons/book-open';
   import { loginAsMember } from '$lib/utils/functions/impersonation';
   import { currentOrg } from '$lib/utils/store/org';
   import { downloadCsv } from '$features/admin-dashboard/utils/export-csv';
@@ -25,6 +26,7 @@
   } from '$features/learner-management/api/learner-management.svelte';
   import KpiCard from '$features/analytics/components/kpi-card.svelte';
   import CreateLearnerDialog from '$features/learner-management/components/create-learner-dialog.svelte';
+  import ManageLearnerCoursesDialog from '$features/learner-management/components/manage-learner-courses-dialog.svelte';
   import ResetPasswordDialog from '$features/learner-management/components/reset-password-dialog.svelte';
   import SwitchTutorDialog from '$features/allocation/components/switch-tutor-dialog.svelte';
   import EditDetailsDialog from '$features/users/components/edit-details-dialog.svelte';
@@ -47,6 +49,12 @@
   let showEdit = $state(false);
   let editRow = $state<LearnerMgmtRow | null>(null);
 
+  let showManage = $state(false);
+  let manageRow = $state<LearnerMgmtRow | null>(null);
+  function openManage(row: LearnerMgmtRow) {
+    manageRow = row;
+    showManage = true;
+  }
   function openSwitch(row: LearnerMgmtRow) {
     switchRow = row;
     showSwitch = true;
@@ -383,6 +391,9 @@
                           >
                             <LogInIcon class="size-4" /> Login As
                           </Button>
+                          <Button variant="outline" size="sm" onclick={() => openManage(row)}>
+                            <BookOpenIcon class="size-4" /> Manage courses
+                          </Button>
                           <Button variant="outline" size="sm" onclick={() => openSwitch(row)}>
                             <ArrowLeftRightIcon class="size-4" />
                             {row.tutors.length === 0 ? 'Assign tutor' : 'Switch tutor'}
@@ -416,7 +427,16 @@
                         <Table.Cell colspan={9}>
                           <div class="flex flex-wrap gap-1.5 py-1">
                             {#each row.courses as c (c.courseId)}
-                              <Badge variant="outline">{c.title}</Badge>
+                              <Badge variant="outline">
+                                {c.title}{c.tutors?.length
+                                  ? ` — ${c.tutors.map((t) => t.name || 'Unnamed tutor').join(', ')}`
+                                  : ''}
+                              </Badge>
+                              {#if c.noTutor}
+                                <Badge variant="secondary" class="text-amber-600 dark:text-amber-400">
+                                  No tutor for {c.title}
+                                </Badge>
+                              {/if}
                             {/each}
                           </div>
                         </Table.Cell>
@@ -477,6 +497,13 @@
   bind:open={showSwitch}
   learner={switchRow ? { id: switchRow.userId, name: switchRow.name ?? '' } : null}
   tutors={switchRow?.tutors ?? []}
+  courses={switchRow?.courses ?? []}
+  onDone={() => learnerManagementApi.load()}
+/>
+<ManageLearnerCoursesDialog
+  bind:open={showManage}
+  memberId={manageRow?.memberId ?? null}
+  learnerName={manageRow?.name ?? ''}
   onDone={() => learnerManagementApi.load()}
 />
 <EditDetailsDialog

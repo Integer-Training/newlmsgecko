@@ -42,7 +42,13 @@
   const dash = $derived(lmsDashboardApi.data);
 
   // GET /lms/dashboard returns `tutors` (one per allocated tutor, with email); fall back to the single `tutor`.
-  type DashTutor = { id: string; name: string; email: string | null };
+  type DashTutor = {
+    id: string;
+    name: string;
+    email: string | null;
+    /** The course(s) this tutor handles for you. */
+    courses?: { courseId: string; title: string }[];
+  };
   const tutors = $derived.by<DashTutor[]>(() => {
     const d = dash as unknown as {
       tutors?: DashTutor[];
@@ -376,6 +382,11 @@
                     <p class="truncate font-semibold">{tutor.name}</p>
                     {#if tutor.email}
                       <p class="text-muted-foreground truncate text-xs">{tutor.email}</p>
+                    {/if}
+                    {#if tutor.courses?.length}
+                      <p class="text-muted-foreground truncate text-xs">
+                        {tutor.courses.map((c) => c.title).join(', ')}
+                      </p>
                     {/if}
                   </div>
                 </div>
