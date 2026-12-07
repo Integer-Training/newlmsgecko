@@ -6,6 +6,7 @@
   import { Button } from '@cio/ui/base/button';
   import { Skeleton } from '@cio/ui/base/skeleton';
   import { BackButton } from '@cio/ui/custom/back-button';
+  import EmailContact from '$features/messaging/components/email-contact.svelte';
   import ChevronDownIcon from '@lucide/svelte/icons/chevron-down';
   import { page as appPage } from '$app/state';
   import { replaceState } from '$app/navigation';
@@ -153,6 +154,12 @@
             {/each}
             <span aria-hidden="true">·</span>
             <span>Tutor: {tutorNames(store.data.tutors)}</span>
+            <EmailContact
+              email={store.data.learner.email}
+              name={store.data.learner.name}
+              subject={`${$currentOrg.name} — ${store.data.learner.name}`}
+              compact
+            />
           </span>
         </Page.Subtitle>
       {/if}

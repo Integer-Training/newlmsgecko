@@ -21,7 +21,7 @@ const portfolioInflight = createInflight<CallResult<Portfolio>>(
 
 /** Tutors as the API sends them: objects ('PROGRAMME' kind = assigned to the programme, not named) or plain names. */
 export type TutorsInput =
-  | { id: string; name: string | null; kind?: 'NAMED' | 'PROGRAMME' }[]
+  | { id: string; name: string | null; kind?: 'NAMED' | 'PROGRAMME'; email?: string | null }[]
   | string[]
   | null
   | undefined;

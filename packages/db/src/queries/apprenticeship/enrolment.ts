@@ -13,6 +13,8 @@ export interface ApprTutorRef {
   id: string;
   name: string;
   kind?: 'NAMED' | 'PROGRAMME';
+  /** Allocated (NAMED) tutors only — for the Email button. */
+  email?: string | null;
 }
 
 // Tutors to display for the enrolment (named, else programme) as a JSON array — see tutorsDisplaySql.

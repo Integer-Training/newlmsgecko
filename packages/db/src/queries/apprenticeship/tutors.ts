@@ -31,6 +31,8 @@ export interface ApprTutorDisplay {
   id: string;
   name: string;
   kind: 'NAMED' | 'PROGRAMME';
+  /** Contact address for the Email button: NAMED (allocated) tutors only; programme tutors never carry one. */
+  email?: string | null;
 }
 
 /**
@@ -43,8 +45,8 @@ export function tutorsDisplaySql(learnerCol: string, programmeCol: string, orgCo
   const p = sql.raw(programmeCol);
   const o = sql.raw(orgCol);
   return sql<ApprTutorDisplay[]>`coalesce(
-    (select json_agg(json_build_object('id', x.id, 'name', x.name, 'kind', 'NAMED') order by x.name) from (
-      select tp.id, coalesce(nullif(tu.name, ''), tp.fullname) as name
+    (select json_agg(json_build_object('id', x.id, 'name', x.name, 'kind', 'NAMED', 'email', x.email) order by x.name) from (
+      select tp.id, coalesce(nullif(tu.name, ''), tp.fullname) as name, tp.email as email
       from tutor_allocation ta join profile tp on tp.id = ta.tutor_id left join "user" tu on tu.id = tp.id
       where ta.learner_id = ${l} and ta.organization_id = ${o}) x
      having count(*) > 0),

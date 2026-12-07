@@ -4,6 +4,9 @@
   import * as Page from '@cio/ui/base/page';
   import { Button } from '@cio/ui/base/button';
   import { Skeleton } from '@cio/ui/base/skeleton';
+  import { snackbar } from '$features/ui/snackbar/store';
+  import { messagingApi } from '$features/messaging/api/messaging.svelte';
+  import EmailContact from '$features/messaging/components/email-contact.svelte';
   import { evidenceApi, type EvidenceNote } from '../api/evidence.svelte';
   import { tutorNames } from '../api/enrolments.svelte';
   import { apprenticeShell } from '../api/apprentice-shell.svelte';
@@ -80,6 +83,34 @@
   );
   const tutor = $derived(d ? tutorNames(d.tutors) : '—');
   const hasTutor = $derived(tutor !== '—');
+  // Only NAMED (allocated) tutors can be messaged / emailed: openThread is allocation-only, so a programme tutor
+  // would be refused. Programme tutors stay as plain text.
+  const namedTutors = $derived(
+    ((d?.tutors ?? []) as { id?: string; name?: string | null; kind?: string; email?: string | null }[]).filter(
+      (t) => typeof t === 'object' && !!t && t.kind !== 'PROGRAMME' && !!t.id
+    )
+  );
+  const programmeTutorsText = $derived(
+    ((d?.tutors ?? []) as { name?: string | null; kind?: string }[])
+      .filter((t) => typeof t === 'object' && !!t && t.kind === 'PROGRAMME' && !!t.name)
+      .map((t) => `${t.name} (programme)`)
+      .join(', ')
+  );
+  let messagingTutorId = $state<string | null>(null);
+
+  async function messageTutor(tutorId: string) {
+    if (!tutorId || messagingTutorId) return;
+    messagingTutorId = tutorId;
+    try {
+      const res = await messagingApi.startConversation(tutorId);
+      // null = another conversation is already opening (re-entry guard) — not an error.
+      if (!res) return;
+      if ('threadId' in res) await goto(`/messages/${res.threadId}`);
+      else snackbar.error(res.error || "We couldn't open that conversation. Please try again.");
+    } finally {
+      messagingTutorId = null;
+    }
+  }
 
   // Subtitle names every qualification of this apprenticeship (a diploma + standard pair reads as one).
   const qualSubtitle = $derived(
@@ -305,8 +336,29 @@
             <section class={card} aria-label="Your tutor">
               <h3 class="font-semibold">Your tutor</h3>
               {#if hasTutor}
-                <p class="text-sm">{tutor}</p>
-                <Button size="sm" variant="outline" onclick={() => goto('/messages')}>Message</Button>
+                {#each namedTutors as t (t.id)}
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p class="text-sm">{t.name}</p>
+                    <div class="flex flex-wrap items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        aria-label={`Message ${t.name}`}
+                        disabled={messagingTutorId !== null}
+                        onclick={() => messageTutor(t.id as string)}>Message</Button
+                      >
+                      <EmailContact
+                        email={t.email}
+                        name={t.name ?? 'your tutor'}
+                        subject={`Question from ${d?.learner.name || 'an apprentice'}`}
+                        compact
+                      />
+                    </div>
+                  </div>
+                {/each}
+                {#if programmeTutorsText}
+                  <p class="text-sm">{programmeTutorsText}</p>
+                {/if}
               {:else}
                 <p class="text-sm text-(--muted-foreground)">No tutor assigned yet.</p>
               {/if}
