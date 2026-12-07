@@ -102,3 +102,13 @@ around comms *are* audited elsewhere — the allocation that authorises a thread
 `allocation.removed`) and the announcement publish above.
 
 **2026-11-23 messaging/notifications release:** no new audit actions (named notifications, tutor-initiated threads and email buttons are unaudited by the rule above).
+
+## Pearl port 2026-12 actions (wired)
+
+| Action | When | Entity | Example metadata |
+|---|---|---|---|
+| `enrolment.added` | Admin enrols a learner on a course (create learner / Manage courses) | `groupmember` | `{ learnerId, courseId }` (ids only) |
+| `enrolment.withdrawn` | Admin withdraws a learner from a course (role 5 `WITHDRAWN`) | `groupmember` | `{ learnerId, courseId }` (ids only) |
+| `allocation.scope_changed` | Admin changes which courses a tutor link covers | `tutor_allocation` | `{ tutorId, learnerId }` (ids only; scope itself is not logged) |
+
+The apprenticeship follow-through (named notifications, text limits, table layout) adds no audit actions.

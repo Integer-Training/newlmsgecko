@@ -779,3 +779,10 @@ never names/emails): `enrolment.added`, `enrolment.withdrawn`, `allocation.scope
 fires when an unscoped tutor's coverage grows with a new course even though the stored link row is unchanged). Tests:
 `authz/allocation-course-scope(.views).test.ts` (tutor × course × surface matrix + parity),
 `authz/learner-courses-{authz,service}.test.ts`, `authz/withdrawn-learner.test.ts`, `hygiene/manage-courses-migration.test.ts`; Gecko-only: `authz/named-tutor-protection.test.ts`, `authz/apprenticeship-course-scope.test.ts`, `allocation-switch-named-tutor.test.ts`, `apprenticeship-course-scope-db.test.ts` (opt-in real DB).
+
+### 8.4 Apprenticeship notification names (2026-12-07)
+
+`appr.*` bell rows follow the submission/message privacy rule: a tutor is shown a learner's name only while that learner is
+currently reachable by them (whole-learner allocation, or an assigned apprenticeship programme); a course-scoped link, a
+de-allocated learner or a forged/old row falls back to the generic text. Admins see names; a learner only sees the staff
+member who acted. Mailto/Email buttons expose a tutor's address to the apprentice for NAMED (allocated) tutors only, never programme tutors.

@@ -1,7 +1,7 @@
 # RUNBOOK — PearlLMS operations
 
-Operational procedures for the live service (`https://learn.epearlacademy.com`, DigitalOcean droplet + Docker
-Compose + Caddy; data on Supabase project `cvtmymxxjgjshrzsjxnj`). Companion to [DEPLOY.md](DEPLOY.md) (first-time
+Operational procedures for the live service (`https://gecko.epearlacademy.com`, DigitalOcean droplet + Docker
+Compose + Caddy; data on the Gecko Supabase project). Companion to [DEPLOY.md](DEPLOY.md) (first-time
 setup) and [HARDENING-PLAN.md](HARDENING-PLAN.md) (security register).
 
 **This runbook is what you operate from.** The maintenance cadence (§7) is the recurring commitment.
@@ -12,8 +12,8 @@ setup) and [HARDENING-PLAN.md](HARDENING-PLAN.md) (security register).
 
 | Check | How | Healthy looks like |
 |---|---|---|
-| **API liveness** | `GET https://learn.epearlacademy.com/proxy/health` (or api `:3002/health` on the droplet) | `200 {"status":"ok","service":"api",...}` |
-| **Site up** | `GET https://learn.epearlacademy.com/login` | `200`, valid TLS, login renders |
+| **API liveness** | `GET https://gecko.epearlacademy.com/proxy/health` (or api `:3002/health` on the droplet) | `200 {"status":"ok","service":"api",...}` |
+| **Site up** | `GET https://gecko.epearlacademy.com/login` | `200`, valid TLS, login renders |
 | **API readiness (monitoring only)** | `GET https://gecko.epearlacademy.com/proxy/ready` (or api `:3081/ready` in the container) | `200 {"status":"ok","checks":{"db":"ok","redis":"ok"}}`; `503` with the failing dependency marked `fail` |
 | **Containers** | on droplet: `docker compose -f docker-compose.deploy.yaml ps` | all 5 (redis, api, jobs, dashboard, caddy) `healthy`/`Up` |
 | **Migrations** | `docker compose -f docker-compose.deploy.yaml logs api \| grep -i migrat` | ran clean at last boot |
@@ -25,12 +25,12 @@ restart a healthy api. Both return no PII and no secrets.
 
 ## 2. Monitoring & alerts  *(owner sets up at the DO dashboard — O5)*
 
-Per the Step-1 confirmed budget (free tier): a **DigitalOcean Uptime check** on `https://learn.epearlacademy.com`
+Per the Step-1 confirmed budget (free tier): a **DigitalOcean Uptime check** on `https://gecko.epearlacademy.com`
 + the `/health` probe, alerting **to the owner's email**.
 
 **Setup (owner, DO console → Monitoring → Uptime):**
-1. Create an Uptime check → target `https://learn.epearlacademy.com/login` (HTTPS, expect 200), 1-min interval.
-2. Add a check → `https://learn.epearlacademy.com/proxy/health`, expect body contains `"status":"ok"`.
+1. Create an Uptime check → target `https://gecko.epearlacademy.com/login` (HTTPS, expect 200), 1-min interval.
+2. Add a check → `https://gecko.epearlacademy.com/proxy/health`, expect body contains `"status":"ok"`.
 3. Alert policy → notify the owner + ops mailboxes (kept in the secrets folder, not in this public repo) on "check is down" and on
    "certificate expiring < 14 days".
 4. **Fire-test once:** DO console → send test notification, OR on the droplet

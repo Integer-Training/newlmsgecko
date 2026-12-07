@@ -210,6 +210,21 @@ are the same vars documented in §1–§9 above.
 | `FFMPEG_PATH` / `FFPROBE_PATH` | Absolute paths to the ffmpeg/ffprobe binaries the media worker shells out to (`packages/jobs/src/utils/ffmpeg.ts:14`). Only needed on the host running the media/HLS worker; falls back to the binaries on `PATH`. | _unset (uses PATH)_ |
 | `CLOUDFLARE_API_TOKEN` | **Secret.** Used only by the one-off embed-upload build script (`apps/embeds/scripts/upload-embeds.ts:54`) to publish the embed bundle to Cloudflare — a build/release tool, NOT read by the running app. Keep out of the runtime env. | _not set in app runtime_ |
 
+## 11a. Deploy / runtime knobs added by the Pearl port (all optional; unset = default)
+
+| Var | Default | Purpose |
+|---|---|---|
+| `MIGRATION_LOCK_TIMEOUT` / `MIGRATION_STATEMENT_TIMEOUT` | `5s` / `60s` | `lock_timeout` / `statement_timeout` of the one-shot `migrate` service (`db-setup.ts`); raise per run for a heavy migration. |
+| `MIGRATE_MEM_LIMIT`, `API_MEM_LIMIT`, `DASHBOARD_MEM_LIMIT`, `REDIS_MEM_LIMIT`, `CADDY_MEM_LIMIT` | 512m / 768m / 768m / 512m / 128m | compose `mem_limit` ceilings (4 GB droplet + swap). |
+| `JOBS_MEM_LIMIT` | `1000m` | jobs container ceiling (ffmpeg/Whisper children need the headroom). |
+| `MEDIA_WORKER_CONCURRENCY` | compose `1` (code `2`) | parallel media (HLS) jobs. |
+| `DASH_CACHE_TTL_MS` | `60000` | fresh window of the dashboard report caches (single-flight + stale-while-revalidate); `0` disables them. |
+| `HLS_COOKIE_FAST_PATH` | on | `false`/`0`/`off` re-enables the full session lookup on every HLS segment. |
+| `PROGRESS_BATCHED` | on | see §14. |
+| `DASHBOARD_BODY_SIZE_LIMIT` | `26214400` (25 MiB) | adapter-node `BODY_SIZE_LIMIT` for server-proxied uploads; the apprenticeship presign path (512 MiB) goes straight to storage. |
+| `RETENTION_PURGES_ENABLED`, `COMPLIANCE_EXPIRY_SCAN_ENABLED`, `COMPLIANCE_REMINDER_SCAN_ENABLED`, `APPR_UPLOAD_CLEANUP_ENABLED` | all `false` | destructive / data-changing jobs stay OFF until the owner approves (see the Resilience table). |
+| `SENTRY_DSN` + `SENTRY_ENABLED` (api), `PUBLIC_SENTRY_DSN` + `PUBLIC_SENTRY_ENABLED` (browser) | off | error tracking needs BOTH a DSN and the opt-in flag. |
+
 ## 12. Web & auth hardening baseline (Phase 10 Step 4) — which control lives at which layer
 
 The baseline controls and where each is enforced (so a future maintainer edits the right layer):

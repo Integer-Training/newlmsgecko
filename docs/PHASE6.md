@@ -10,7 +10,7 @@ the code (grep for stray send paths, template inspection, ACCESS/AUDIT cross-che
 BASELINE). An adversarial pass then attacked the model with the full fixture set — every
 forbidden access logged, zero successes permitted. Four positive E2E flows ran in one sitting.
 All three were executed on localhost against the shared Supabase dev DB
-(`cvtmymxxjgjshrzsjxnj`); production was not touched.
+(`<pearl project>`); production was not touched.
 
 **Verdict: PASS.** Every exit criterion holds. 19/19 forbidden accesses refused (0 breaches);
 attachment-shaped payloads rejected/stripped with no persistence path; all four E2E flows pass;

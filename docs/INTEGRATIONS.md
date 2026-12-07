@@ -14,7 +14,7 @@ embeds) and every **disable** action below. The egress re-audit (§ Egress) prov
 
 | # | Integration | Data flow (what / where / when) | Verdict | Disablement / notes | Sign-off |
 |---|---|---|---|---|---|
-| I1 | **Supabase Postgres** (`cvtmymxxjgjshrzsjxnj`) | ALL app data — learner accounts, coursework metadata, results, messages, registrations, ID checks. Our owned Supabase project (EU-west-1). | **keep** | It IS our database. Pooled runtime + session-pooler migrations, SSL. | ✅ |
+| I1 | **Supabase Postgres** (`<pearl project>`) | ALL app data — learner accounts, coursework metadata, results, messages, registrations, ID checks. Our owned Supabase project (EU-west-1). | **keep** | It IS our database. Pooled runtime + session-pooler migrations, SSL. | ✅ |
 | I2 | **Supabase Storage** (S3) | Coursework `.docx` + lesson materials (private buckets, presigned URLs); avatars/thumbnails (public `media`). Our owned project. | **keep** | Our object storage. Learner uploads never leave our infra. | ✅ |
 | I3 | **SMTP mailer** (local Mailpit; prod = AWS SES via the Pearl Email Engine, TBD) | Transactional email → the mail provider sees the **recipient email address** + subject + a content-light body (verify / reset / set-password invite / Phase-6 notifications — announce + link, no bodies/feedback/results). | **keep** | Inherent to email. Env-driven sender identity. **Sends a learner's email address to the mail provider** — needs explicit sign-off. | ✅ |
 | I4 | **Redis** (BullMQ + caches) | Internal only — job queue + rate-limit/session caches. No internet egress. | **keep** | Runs on our host; not an external surface. | ✅ (internal) |

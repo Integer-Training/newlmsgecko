@@ -40,6 +40,53 @@ _Last updated 2026-10-29: Phases 0–5, 7, 8, 10 done; LIVE at https://gecko.epe
 
 **Pearl fixes ported:** Pearl `ad92abcf5` "fix(access): tutors see only their allocated learners on every surface" ported on branch `fix/tutor-allocation-only` (commit `6d95ad30`, 2026-10-28) — logic identical to Pearl, Gecko branding kept; merged to main `1f7b0ed0`, deployed 2026-10-28, D9 re-verified fixed on live 2026-10-29. Supersedes the Phase 8 D9 "accept as-is" decision. Earlier Pearl fix `0d1eed995` (allocation-only `isAllocatedTutor`) was already in the clone base `883c4a62`. Rule now: a Tutor sees ONLY learners allocated to them (tutor_allocation) on every screen, API, download and email; course-team membership gives materials/units only; learners see staff + themselves; admins unchanged + "Unallocated learners" warning on the admin overview. Details: `docs/ACCESS.md` §8.
 
+**Pearl fixes ported — 2026-12-07 port (branch `port/pearl-2026-11`, Pearl range `883c4a62..bd6eda9d2`; Gecko base `6da68e65`).** New Pearl sync point: **`bd6eda9d2`** (nothing newer existed on Pearl main). Phases P0–P9 plus the Gecko-only apprenticeship follow-through (brief §8). One row per Gecko commit, in port order (pick `git log --oneline 6da68e65..HEAD` for the authoritative list). Gecko-specific deviations are listed in the commit bodies; migrations were renumbered Pearl 0027–0029 → Gecko 0042–0044 (0041 was written by hand). Still undeployed until the owner runs the three staged deploys (A = P0–P4, B = P5–P7, C = P8–P9 + §8).
+
+| Pearl commit(s) | Gecko commit | What |
+|---|---|---|
+| `cb60e514a` | `59e5c9b5` | tests can never reach a remote DB (guard half only) |
+| `65f9cc5b5` | `697ae715` | scalability audit docs (scrubbed) |
+| `c152d832f` | `c0bd8657` | hygiene - credential logs, spoofable client IP, log rotation, guard rejections, agent limits |
+| `f93a1122a`, `72dd5c198` | `727533d1` | perf indexes (migration 0041), migrator timeouts, pending-registration unique index |
+| `a4a24e7e5`, `be5953ea0` | `06762f18` | perf C per-request identity lookups, org/OG/course-org caches, tri-state SSR session |
+| `3b849ad2f`, `04728fc3f` | `746d7221` | perf E correctness at scale - allocation typeahead, LATERAL inbox, send limiter, nested-pool fixes |
+| `942ff302f` | `18df3c2f` | perf D background pings - visibility-aware jittered polling, admin-only header poll, conditional touchSession, count-only unread |
+| `5b754720d` | `de1486f2` | perf F learner progress batching (PROGRESS_BATCHED) + parity tests |
+| `0e3bc1b34`, `e1918e670` | `0e3a84ec` | perf G fan-out and bulk - chunked broadcasts, cohort/group enrolment, set-based compliance, notify-exercise jobId bucket |
+| `0ec6fff4b` | `10d04878` | perf I storage, video, uploads - bounded S3 I/O, streaming download-all ZIP, HLS cookie fast path, upload body limits |
+| `96f7223ad` | `cbeb0bcd` | perf H1 dashboards - single-flight + SWR report caches, lean submission rows, one-load admin overview, SQL push-downs |
+| `44f80101b`, `1eaba9b40` | `d73a485b` | perf J resilience, jobs and retention |
+| `acd6827b7`, `b1ee9ef8d` | `9fa4389e` | perf K one-shot migrate service, Caddy retry, mem limits, /ready, Sentry opt-in |
+| `cb60e514a` | `c3af608c` | no automatic data changes - destructive jobs and flags default OFF |
+| _(Gecko-only)_ | `5717a8c3` | fix(deploy): parse deploy.sh fully before running so the in-script git pull can rewrite it safely |
+| `7f79d05de` | `e0abfd0b` | staff links send learners to their own home, not an error page |
+| `bed77bd5a` | `d8ace5a8` | newsfeed comments, first-login password change, old Moodle links (migration 0042) |
+| `11d3c1f60` | `659a33a4` | batch 1 - access control, stale data, learner view |
+| `b1cd91f31` | `17b9d7f7` | batch 2 - sign-in limit, no logout on blips, states, messaging |
+| `6d9e87849` | `47c3ab89` | review follow-ups for batches 1-2 |
+| `a05c25bf2` | `9d4de287` | switch tutor, move learners, edit member details |
+| `8c5665db9` | `a410b78e` | runbook admin tasks (switch tutor / move learners / edit details) |
+| `39f715947` | `18979e1d` | fix(marking): draft feedback silently failing — raise feedback limit, never-silent API errors |
+| `ddb6478de` | `5315a268` | fix(marking): grading drawer requires draft feedback text before uploading files |
+| `272ef44b5` | `39d5e2ee` | fix(marking): readable feedback-upload errors + grade a new draft after a Refer |
+| `af647a551` | `e86cfda8` | fix(uploads): accept documents with empty/generic browser MIME type; readable learner upload errors |
+| `10a50af75` | `a730e273` | feat(caseload): attach and view feedback files on the tutor learner page |
+| `0acbcc03f` | `c290a2f0` | fix(marking): review follow-ups — tutor/learner status agree after a Refer, Pass is terminal, no HTML in errors, no re-upload on retry, clear 10-file cap message |
+| `ab3c91741` | `797b8983` | runbook marking and feedback rules |
+| `272ef44b5` | `a4575195` | scrub Pearl name from grade-state comment |
+| `8cf513c4a` | `21bde4da` | comms - tutor-started messaging, named notifications, Email buttons, hide tutor ID verification |
+| `d88f27dda` | `fd8999c2` | always-visible "Your learners" roster on the tutor dashboard |
+| `077fe443c` | `b33a6a31` | Manage courses per learner, tutor per course - data/access/API |
+| `077fe443c` | `5aefb9ca` | Manage courses UI |
+| `bd6eda9d2` | `3bcea3c6` | Learners layout |
+| _(Gecko-only)_ | `419d6a07` | feat(apprenticeship): never-silent errors via shared normaliser (port §8.1) |
+| _(Gecko-only)_ | `7e56f434` | feat(apprenticeship): upload type resolution + readable upload errors (port §8.2) |
+| _(Gecko-only)_ | `3fd1b389` | feat(apprenticeship): feedback length limits, readable messages, visible counters (port §8.3) |
+| _(Gecko-only)_ | `8b5600c6` | feat(apprenticeship): named appr.* notifications with privacy gate (port §8.5) |
+| _(Gecko-only)_ | `09024c77` | feat(apprenticeship): compact staff tables, pinned actions, row menus (port §8.8) |
+
+Owner decisions applied: 1b keep both sign-in limits (auth burst cap 300/min), 2a clear old tutor `appr.*` notifications on a tutor switch, 3a messaging stays allocation-only, 4a Pearl memory limits (jobs 1000m, `MEDIA_WORKER_CONCURRENCY=1`), 5a §8 done in this port, 6a a named tutor is never course-scoped or removed by Manage courses, 7a no extra rule, 8a apprenticeship screens/alerts reach only whole-learner (unscoped) tutors plus programme tutors, 9a withdrawals are independent, 10a orphan apprenticeship upload clean-up behind an OFF-by-default flag, 12b scalability docs imported with production numbers scrubbed, 13a `pearl-*` container names kept for now.
+
 **Next agent steps:** go-live complete. On request only: `docs/GECKO-TODO.md` items (domain/logo/sender), real email (Phase 6), course copy (Phase 11), further Pearl fix ports (see "Pearl fixes ported"). Deploys: owner runs `nohup /root/deploy.sh > /root/deploy.log 2>&1 &` on the droplet (~40 min).
 
 ### Kickoff prompt for a new Claude CLI session (paste as the first message)
@@ -60,7 +107,7 @@ droplet already exist (owner-created); never create or pay for cloud resources y
 
 HARD RULES:
   1. NEVER modify C:\Users\PC\Projects\LMSclassroom (Pearl) code, its GitHub repo, its Supabase
-     project cvtmymxxjgjshrzsjxnj, or its droplet. Pearl is live with real learners. Read-only.
+     project <pearl project>, or its droplet. Pearl is live with real learners. Read-only.
      The ONE exception: keep the "CURRENT STATUS" table in docs/REPLICATION.md up to date, as a
      local commit I will push.
   2. Secrets live ONLY in C:\Users\PC\Projects\_secrets\geckoprogrammes\ (outside git). Never
@@ -370,7 +417,7 @@ tests still green, and an email preview (Mailpit locally) shows the Gecko masthe
      WHEN TAG IN ('CREATE TABLE') EXECUTE FUNCTION public.ensure_rls_on_new_tables();
    ```
    (Compare with Pearl's actual function: `select pg_get_functiondef('public.ensure_rls_on_new_tables'::regproc);`
-   on project `cvtmymxxjgjshrzsjxnj` — read-only — and copy it verbatim if it differs.)
+   on project `<pearl project>` — read-only — and copy it verbatim if it differs.)
    **Correction (checked read-only on Pearl prod 2026-10-27):** the SQL above is NOT what Pearl runs.
    Pearl's trigger `ensure_rls_on_new_tables` calls **`public.rls_auto_enable()`** (`SECURITY DEFINER`,
    `search_path=pg_catalog`, object types `table` + `partitioned table`) on tags `CREATE TABLE`,
@@ -2271,7 +2318,7 @@ Headline numbers: **431 route handlers** in 74 router files (+ Better Auth catch
 
 > **Surprises you must plan for (details in the sections):**
 > 1. **There is no in-app way to create the first admin or organization on an empty DB.** Public sign-up is hard-disabled (`packages/db/src/auth/email-password.ts` `disableSignUp: true`), `POST /onboarding/create-org` and `POST /organization` need an existing session, and no bootstrap script exists. You must write a one-off bootstrap (section 3.7).
-> 2. **RLS is not in the repo.** Schema/migrations contain zero `ENABLE ROW LEVEL SECURITY` / policies, but the live prod project (`cvtmymxxjgjshrzsjxnj`) shows RLS enabled on 119/119 public tables (verified read-only). It was enabled out-of-band (Supabase default/dashboard). The app connects with the DB owner role so RLS never applies to it; PostgREST/anon is simply locked out. Replicate that on the new project (section 3.6).
+> 2. **RLS is not in the repo.** Schema/migrations contain zero `ENABLE ROW LEVEL SECURITY` / policies, but the live prod project (`<pearl project>`) shows RLS enabled on 119/119 public tables (verified read-only). It was enabled out-of-band (Supabase default/dashboard). The app connects with the DB owner role so RLS never applies to it; PostgREST/anon is simply locked out. Replicate that on the new project (section 3.6).
 > 3. **Email branding is still "Integer Training LMS" / classroomio.com** (logo URL on `brand.cdn.clsrio.com`, footer links, welcome mail copy "Best, founder of..."), and reply-to/from fallbacks are classroomio addresses. Needs a rebrand for Gecko (section 5).
 > 4. **`/internal/*` cron endpoints have no scheduler in this repo** (nothing calls them); only the three BullMQ repeatable schedulers run by themselves.
 > 5. **The `isSelfHosted` flag (`PUBLIC_IS_SELFHOSTED=true`) changes a lot**: one-org limit, v1 public API 404, SSO/token-auth plugins off, ENTERPRISE plan auto-assigned. It must be identical in API and dashboard env (build-time for the dashboard).
@@ -3311,7 +3358,7 @@ Not-in-prod compose files: `docker-compose.yaml` (local: cio-postgres, cio-redis
 #### 2.1 Supabase project (Postgres + Storage) - REQUIRED
 
 - **Used for**: all app data (Postgres via Drizzle ORM / postgres-js) and all files (Storage via S3 API with presigned URLs). The app does **not** use supabase-js, Supabase Auth, Realtime or Edge Functions (auth = Better Auth tables `user/session/account/verification` in the same DB).
-- **Create at**: supabase.com dashboard -> New project (own org/project; name e.g. `GECKOLMS`). Pearl prod = project `cvtmymxxjgjshrzsjxnj` "LMSCLASSROOM", **eu-west-1**, Postgres 17 **[memory]**; droplet is DO `lon1`.
+- **Create at**: supabase.com dashboard -> New project (own org/project; name e.g. `GECKOLMS`). Pearl prod = project `<pearl project>` "LMSCLASSROOM", **eu-west-1**, Postgres 17 **[memory]**; droplet is DO `lon1`.
 - **Settings**
   - Region: same region as the droplet's nearest option (UK/EU data -> keep EU; eu-west-1 matches prod, eu-west-2 London is also fine). Pick once - cannot change.
   - Plan: **Pro** if you want the RUNBOOK commitments (PITR 7-day + daily backup, 30-day retention). Free tier has no PITR and pauses after inactivity.

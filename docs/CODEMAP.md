@@ -279,3 +279,19 @@ Tests (all mock the db — no database): `apps/api/src/__tests__/authz/_support/
 semantics) and `_support/learner-courses-fake.ts` (stateful membership + link + team model with rollback) back
 `allocation-course-scope.test.ts`, `allocation-course-scope-views.test.ts`, `learner-courses-service.test.ts`; plus
 `learner-courses-authz.test.ts` (routes), `withdrawn-learner.test.ts`, `hygiene/manage-courses-migration.test.ts`.
+
+## 13. Pearl port 2026-12 — new modules (apprenticeship follow-through)
+
+| Path | Role |
+|---|---|
+| `apps/dashboard/src/lib/utils/functions/visible-poll.ts` | one visibility-aware, jittered, backing-off poller (bell, header, heartbeat) |
+| `apps/dashboard/src/lib/utils/services/api/error-message.ts` | `normalizeErrorMessage` / `errorText` — the never-silent error text used by every client (incl. apprenticeship `call.ts`) |
+| `apps/dashboard/src/lib/features/apprenticeship/utils/upload.ts` | `resolveUploadType`, `uploadFailureText` for evidence/onboarding uploads |
+| `apps/dashboard/src/lib/features/apprenticeship/components/shared/{char-count,row-menu}.svelte` | live length counter; ⋮ row-actions menu |
+| `packages/utils/src/validation/apprenticeship/text.ts` | `boundedText` / `tooLongMessage` — readable max-length messages |
+| `packages/db/src/queries/apprenticeship/tutors.ts` → `listEnrolmentIdsReachableByTutor` | the bell's privacy gate for learner names |
+| `apps/api/src/services/comms/notification-centre.ts` | actor/variant subjects, `apprActorName` / `apprLearnerName` |
+| `apps/api/src/utils/{swr-cache,queue-errors}.ts`, `middlewares/hls-fast-path.ts` | report caches, 503 `QUEUE_UNAVAILABLE`, HLS cookie fast path |
+| `packages/db/src/scripts/db-setup.ts`, `docker-compose.deploy.yaml` `migrate` service | one-shot migrations before api/jobs/dashboard start |
+
+Tests: `apprenticeship-text-limits`, `apprenticeship-notifications`, `notification-centre` (api); `call`, `upload`, `table-layout` (dashboard).

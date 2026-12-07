@@ -198,7 +198,7 @@ env-flag-gated, not removed outright).
 ## Step 5 — Supabase Postgres repoint (verification)
 
 Ran 2026-08-11. The DB moved off the local Postgres container onto Supabase project
-**LMSCLASSROOM** (`cvtmymxxjgjshrzsjxnj`, eu-west-1, PG17). Runtime → transaction
+**LMSCLASSROOM** (`<pearl project>`, eu-west-1, PG17). Runtime → transaction
 pooler (6543, `prepare:false` + SSL); migrations → session pooler (5432, SSL). The
 true direct host (`db.<ref>.supabase.co`) is IPv6-only and unreachable from this
 IPv4 machine, so the **session pooler on 5432** is used as `DIRECT_DATABASE_URL` (it's
@@ -224,7 +224,7 @@ prefix for this project is `aws-1-eu-west-1` (not `aws-0`) — verified empirica
 ## Step 6 — Supabase Storage repoint (verification)
 
 Ran 2026-08-11. Object storage moved off MinIO onto **Supabase Storage** (same project
-`cvtmymxxjgjshrzsjxnj`). The storage client is a generic `@aws-sdk/client-s3`, so this was
+`<pearl project>`). The storage client is a generic `@aws-sdk/client-s3`, so this was
 **pure configuration — no code/adapter change**; only env + bucket creation + docs.
 
 - **Buckets** created in Supabase, mirroring the stock layout: `documents` (**private**),

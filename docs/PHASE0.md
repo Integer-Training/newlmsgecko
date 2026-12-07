@@ -51,7 +51,7 @@ https://learn.epearlacademy.com.
 
 ## 4. Local end-to-end on Windows (Supabase PG + Storage, local Redis + Mailpit) — ✅ PASS
 
-Re-run 2026-08-12 against Supabase `cvtmymxxjgjshrzsjxnj` with local Redis + Mailpit:
+Re-run 2026-08-12 against Supabase `<pearl project>` with local Redis + Mailpit:
 - signup (`phase0check@…`, org context) → 200; verification email captured in **Mailpit**
   ("Confirm your email for LMSClassroom Test Org") → clicked verify link → HTTP 200 →
   Supabase `user.email_verified = true` (confirmed via SQL) → login 200.

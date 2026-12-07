@@ -95,6 +95,10 @@ nullable `actor_id` (who triggered it) and `variant` (e.g. Draft|Final); the rea
 | `submission.created` | "<Learner> submitted <Unit> (Draft|Final)" | `/caseload/<learnerId>#unit-<lessonId>` (unit scrolled + highlighted) |
 | `result.recorded` | "<Tutor> marked <Unit>" / "<Tutor> gave feedback on your draft — <Unit>" | the lesson |
 
+Apprenticeship rows (2026-12-07): `appr.evidence.accepted|referred` ("<Tutor> accepted your evidence — <title>"), `appr.otj.reviewed`,
+`appr.onboarding.reviewed`, `appr.review.sign`, `appr.iqa.outcome` carry `actor_id` and name the staff member; the staff-facing
+`appr.*` rows name the *learner* only under the allocation/programme rule below. Each links to its portfolio tab or evidence sheet.
+
 Rows created before 0043 (no actor/variant) fall back to the previous generic text (message sender is derived from
 the thread). **Privacy:** a tutor gets a learner's name/link only while that learner is CURRENTLY allocated to them
 (submission and message notifications alike). Names come from `user.name` first, `profile.fullname` only as

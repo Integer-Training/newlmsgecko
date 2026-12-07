@@ -418,3 +418,41 @@ Both Diploma and Standard programmes can hold **resources**, per unit or program
 - UI: programme setup → Resources (General card + per-unit block, add/bulk add/replace/move/reorder/archive, preview as
   learner); learner sidebar **Resources** (`/lms/apprenticeship/resources`) + unit page Resources card; staff portfolio
   **Resources** tab. API: `apps/api/src/routes/apprenticeship/resources.ts`, service `services/apprenticeship/resources.ts`.
+
+## Pearl-port follow-through + named-tutor / scope rules (2026-12-07)
+
+Pearl's generic fixes were applied to the apprenticeship module as separate commits (port §8; branch `port/pearl-2026-11`).
+
+- **Never-silent errors (§8.1).** `features/apprenticeship/api/call.ts` routes every failure through the shared
+  `normalizeErrorMessage` (zod issues, `{error}`, `{message}`, JSON-text, HTML error pages) so a failed save always shows a
+  reason; the Gecko 429 message (`RATE_LIMIT_MESSAGE`) is kept, including for a 429 *response*. Raw responses (CSV
+  exports) use `responseFailureText`; `programmes.svelte.ts` uses the shared `errorText`.
+- **Uploads (§8.2).** Evidence + onboarding uploads send `resolveUploadType(name, reported)` (documents get the type their
+  extension implies when the browser reports ''/generic; images/video untouched) and a failed storage PUT gives a readable
+  reason (`uploadFailureText`: too large / link expired / connection / storage down). Resource uploads already derived
+  the type from the extension and now share the same error text. The 512 MiB presign cap (`APPR_UPLOAD_MAX_BYTES`) is unchanged.
+- **Text limits (§8.3).** `packages/utils/src/validation/apprenticeship/text.ts` (`boundedText`, `tooLongMessage`) gives every
+  free-text field a readable over-limit message ("Feedback is too long (maximum 20,000 characters)"); every limited
+  textarea shows a live `n / max` counter (`components/shared/char-count.svelte`). Evidence/marking notes, onboarding
+  review notes and IQA feedback are now **20,000** (`APPR_FEEDBACK_MAX`, `APPR_IQA_FEEDBACK_MAX`; were 5,000 — columns are
+  `text`, no migration, nothing shrinks). Progress-review text stays 10,000; OTJ details 4,000 / note 2,000; gateway note 500.
+- **Named, deep-linked notifications (§8.5).** `appr.evidence.accepted|referred`, `appr.otj.reviewed`,
+  `appr.onboarding.reviewed`, `appr.review.sign` and `appr.iqa.outcome` now record `actor_id` (no migration; 0043 added the
+  column) and the bell reads "<Name> accepted your evidence — …". Rows with no actor keep the old generic wording.
+  **Privacy rule for staff-facing rows** (evidence to mark, OTJ to validate, task/review due, gateway ready, onboarding):
+  a TUTOR sees the learner's name only while the learner is currently theirs — a whole-learner (unscoped) allocation or an
+  assigned programme (`listEnrolmentIdsReachableByTutor`, same SQL as `tutorReachSql`); otherwise the generic text. Admins see names.
+  Deep links are unchanged (portfolio tab / evidence sheet).
+- **Tables (§8.8).** Learners, To mark (OTJ + evidence), Programmes, Task plans and IQA tables: low-priority columns collapse
+  below xl/2xl (their data moves into the name cell on Learners), emails truncate with a title, the Actions column is pinned
+  right (`ui:sticky ui:right-0`), and rows with several actions show one primary button plus a ⋮ menu
+  (`components/shared/row-menu.svelte`). Check at 1280 / 1024 / 390 in the browser.
+- **Verified already in place (no change):** §8.4 (no apprenticeship route enqueues a job, the only timer is a one-shot
+  retry countdown), §8.6 (the apprentice "Your tutor" card has Message + `EmailContact` for NAMED tutors only; `email` is
+  sent for allocated tutors only), §8.7 (`canAccessLearner`, `tutorReachSql`, the learners list scope, the bell fan-out and
+  the maintenance scans all use `unscopedOnly` / `scoped = false`; programme tutors reach their programmes; role 5 never counts).
+
+**Named tutor vs scope.** The apprentice's named tutor is a *whole-learner* `tutor_allocation` (`scoped = false`).
+`addNamedTutor` widens any pre-existing course-scoped link; Manage courses never scopes or removes a named tutor, and a one-course switch is blocked
+for apprentices. A tutor scoped to a single regular course gets **no** apprenticeship access or `appr.*` alerts.
+See `ACCESS.md` §8.2a.
