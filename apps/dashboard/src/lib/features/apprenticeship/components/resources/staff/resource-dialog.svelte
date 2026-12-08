@@ -201,6 +201,22 @@
     dragDepth = Math.max(0, dragDepth - 1);
     if (dragDepth === 0) dragging = false;
   }
+  // The inner FileDrop zone stops propagation of its drop (so files are not added twice), which meant onDrop below never
+  // ran and the overlay stayed up over the form. Capture-phase window listeners run before any element handler, so
+  // every finished or cancelled drag clears the overlay wherever the drop lands.
+  $effect(() => {
+    if (!open) return;
+    const reset = () => {
+      dragDepth = 0;
+      dragging = false;
+    };
+    window.addEventListener('drop', reset, true);
+    window.addEventListener('dragend', reset, true);
+    return () => {
+      window.removeEventListener('drop', reset, true);
+      window.removeEventListener('dragend', reset, true);
+    };
+  });
   function onDrop(e: DragEvent) {
     dragDepth = 0;
     dragging = false;
