@@ -27,7 +27,7 @@ _Last updated 2026-10-29: Phases 0–5, 7, 8, 10 done; LIVE at https://gecko.epe
 | 2 Rebrand | ✅ done, pushed (placeholders) | "Integer Training LMS" ×336 (code + 10 locales), Pearl titles, ClassroomIO links (hidden screens: removed; visible: neutral), email masthead/footer/From, AGPL repo URL, placeholder logo set. Remaining items needing domain/logo/sender: `docs/GECKO-TODO.md`. Mailpit preview: see Phase 2 notes. |
 | 3 Bootstrap / deploy.sh / RLS SQL | ✅ done, pushed | `pnpm --filter @cio/db bootstrap:owner` (test: `apps/api/src/__tests__/bootstrap-owner.test.ts`, 24 pass — lives under @cio/api so no new devDep/lockfile change); `scripts/deploy.sh` (sequential builds + flock: one deploy at a time); `packages/db/sql/rls-lockdown.sql` (verbatim Pearl function — differs from the Phase 4 snippet). API 587 pass / 15 fail (= baseline + 24), dashboard build green. |
 | 4 Supabase | ✅ **done** | `newlmsgecko`, ref `fymygmepoynwurpajcwf`, eu-central-1, Postgres 17.11, Pro. Verified 2026-10-27 (no values printed): `DATABASE_URL` (transaction pooler :6543) + `DIRECT_DATABASE_URL` (session pooler :5432) log in; buckets `documents`=private, `videos`=private, `media`=public, global upload limit 800 MB; S3 keys: list all 3, upload+delete, `documents` raw URL denied (400) + presigned GET 200, `media` public URL 200. 2026-10-28: first API boot ran migrations (119 tables), then `packages/db/sql/rls-lockdown.sql` applied → 119 tables / 119 RLS / 0 policies / `ensure_rls_on_new_tables` enabled (= Pearl). |
-| 5 Droplet / DNS / TLS | ✅ **done** 2026-10-28 | Domain **`gecko.epearlacademy.com`** (DNS on Hostinger: A `gecko` → `178.62.26.146`, TTL 300; no CAA on the zone). Caddy issued TLS on first boot. `/opt/geckolms` + `.env` (600, CRs stripped, 0 FILL) + `/root/deploy.sh` (700). Re-copy `.env` with `tr -d '\r' < gecko.env | ssh … 'umask 077; cat > /opt/geckolms/.env'`. Host-only auth cookies → no clash with Pearl on `learn.epearlacademy.com`. |
+| 5 Droplet / DNS / TLS | ✅ **done** 2026-10-28 | Domain **`gecko.epearlacademy.com`** (DNS on Hostinger: A `gecko` → `<droplet-ip>`, TTL 300; no CAA on the zone). Caddy issued TLS on first boot. `/opt/geckolms` + `.env` (600, CRs stripped, 0 FILL) + `/root/deploy.sh` (700). Re-copy `.env` with `tr -d '\r' < gecko.env | ssh … 'umask 077; cat > /opt/geckolms/.env'`. Host-only auth cookies → no clash with Pearl on `learn.epearlacademy.com`. |
 | 6 Email (Amazon SES) | ➖ **deliberately off at launch** (owner, 2026-10-28) | Same as Pearl at launch: `SMTP_HOST=smtp.disabled.invalid`, `SMTP_SENDER="Gecko Programmes <no-reply@gecko.epearlacademy.com>"` (whole value in ONE pair of quotes — `"Name" <addr>` breaks the compose env parser), `SMTP_USER`/`SMTP_PASSWORD`/`SMTP_REPLY_TO` empty → transport disabled; the "SMTP configuration missing" log line is expected. Staff-created users are marked email-verified + get a temp password. To enable later: real SMTP (SES or M365) in `gecko.env`, re-copy `.env`, redeploy. Must be live before approving self-registrations (K3). |
 | 7 First deploy + bootstrap | ✅ **done** 2026-10-28 | `deploy.sh` at `c6d6611e`: 10:11→10:54 UTC (~44 min), all containers up, `/proxy/health` 200 `{"status":"ok"}`, `/login` 200, valid TLS. RLS lockdown applied (see Phase 4). `bootstrap:owner` → user `amandeep.behal@me.com`, org "Gecko Programmes" (`site_name=geckoprogrammes`), organizationmember #1 ADMIN = permanent super admin, ENTERPRISE plan, `mustChangePassword=true`. Gotcha: run bootstrap from a real terminal (`ssh -t` in Git Bash), not the chat `!` prefix — the hidden `read -s` prompt needs a TTY; pass the password via `export BOOT_PASSWORD` + `docker compose exec -e BOOT_PASSWORD` (no value on the command line). |
 | 8 Screen verification | ✅ **done** 2026-10-28, owner signed off 2026-10-29 | Results: `docs/GECKO-ACCEPTANCE.md`. ~155 rows pass; 9 defects D1–D9, all inherited from Pearl (no logic diff vs `883c4a62`) → carried as-is (D11); D9 proven LOW (non-allocated learner visible to course-team tutor, but download + grading 403). Deferred = email delivery only (email off). Test data (@gecko-test.invalid accounts, GECKO TEST course, GECKO TEST COHORT, orphaned storage objects O5) to be removed in Phase 10. |
@@ -158,7 +158,7 @@ verify each "Done when") and wait for my go-ahead.
 | `{{APP_DOMAIN}}` | the LMS host, recommended `learn.{{GECKO_DOMAIN}}` | **TBD** |
 | `{{SENDER_DOMAIN}}` | email sending domain, recommended `mail.{{GECKO_DOMAIN}}` | **TBD** |
 | `{{SB_REF}}` / `{{SB_REGION}}` | Supabase project ref / region | **`fymygmepoynwurpajcwf` / `eu-central-1` (Frankfurt)** — created 2026-10-27 |
-| `{{DROPLET_IP}}` | droplet IPv4 | **`178.62.26.146`** (`geckolms`, LON1) — created 2026-10-27 |
+| `{{DROPLET_IP}}` | droplet IPv4 | **`<droplet-ip>`** (`geckolms`, LON1) — created 2026-10-27; real value kept in the private _secrets folder, not in this public repo |
 | `{{LOGO}}` | logo files (SVG + PNG 512², favicon set, OG image 1200×630) | **TBD** |
 
 ### Do we need the ClassroomIO repo? **No.**
@@ -442,8 +442,8 @@ and Supabase Security Advisor shows no "RLS disabled" errors.
 | Item | Value |
 |---|---|
 | Droplet | `geckolms`, DO project **D2D**, **LON1**, Basic Regular **`s-2vcpu-4gb` ($24/mo)**, Ubuntu 24.04 LTS, monitoring on, no DO backups |
-| IPs | public IPv4 **`178.62.26.146`**, private `10.131.0.2` (VPC `default-lon1`), no IPv6 |
-| SSH | key `~/.ssh/geckolms_deploy` (ed25519, comment `geckolms-deploy`; DO key name `geckolms_deploy`) → `ssh -i ~/.ssh/geckolms_deploy root@178.62.26.146` |
+| IPs | public IPv4 **`<droplet-ip>`**, private `<private-ip>` (VPC `default-lon1`), no IPv6 |
+| SSH | key `~/.ssh/geckolms_deploy` (ed25519, comment `geckolms-deploy`; DO key name `geckolms_deploy`) → `ssh -i ~/.ssh/geckolms_deploy root@<droplet-ip>` |
 | Cloud firewall | `geckolms-fw`: inbound SSH 22, HTTP 80, HTTPS 443 (all IPv4/IPv6); outbound ICMP + all TCP + all UDP |
 | Verified | `/root/init-done.txt` 12:15 UTC; swap 4.0 GiB; Docker 29.9.2; Compose v5.6.1; ufw active (OpenSSH, 80, 443); 2 vCPU / 3.8 GiB; `/opt/geckolms` exists (empty) |
 
@@ -466,7 +466,7 @@ and Supabase Security Advisor shows no "RLS disabled" errors.
    ```
 4. ⏳ (after Phase 1 push) `git clone https://github.com/Integer-Training/newlmsgecko.git /opt/geckolms`;
    copy `gecko.env` → `/opt/geckolms/.env`, `chmod 600`.
-5. ⏳ (needs domain) DNS: `A {{APP_DOMAIN}} → 178.62.26.146` (TTL 300), optional `CAA 0 issue "letsencrypt.org"`.
+5. ⏳ (needs domain) DNS: `A {{APP_DOMAIN}} → <droplet-ip>` (TTL 300), optional `CAA 0 issue "letsencrypt.org"`.
    Must resolve **before** the first `up -d` (Caddy gets the cert via HTTP-01). Single host only.
 6. ⏳ (after Phase 3) `/root/deploy.sh` → `exec /opt/geckolms/scripts/deploy.sh "$@"`.
 
