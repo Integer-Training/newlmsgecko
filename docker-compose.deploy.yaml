@@ -21,7 +21,7 @@ x-logging: &logging
 services:
   redis:
     image: redis:7-alpine
-    container_name: pearl-redis
+    container_name: gecko-redis
     # maxmemory sits under the container limit; noeviction is required by BullMQ (docs/DEPLOY.md, memory limits).
     command: ['redis-server', '--appendonly', 'yes', '--maxmemory', '400mb', '--maxmemory-policy', 'noeviction']
     mem_limit: ${REDIS_MEM_LIMIT:-512m}
@@ -40,10 +40,10 @@ services:
   # then exiting. api and dashboard start only after it exits 0, so a failing migration never produces a crash-looping
   # new api (the previous api container keeps serving). Re-run by hand: `docker compose -f docker-compose.deploy.yaml run --rm migrate`
   migrate:
-    image: pearl-api:local
+    image: gecko-api:local
     # Built by the `api` service below; never try to pull the local tag.
     pull_policy: never
-    container_name: pearl-migrate
+    container_name: gecko-migrate
     entrypoint: ['pnpm', '--filter', '@cio/db', 'db:setup']
     environment:
       NODE_ENV: production
@@ -60,8 +60,8 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.api
-    image: pearl-api:local
-    container_name: pearl-api
+    image: gecko-api:local
+    container_name: gecko-api
     depends_on:
       redis:
         condition: service_healthy
@@ -142,7 +142,7 @@ services:
       args:
         # PUBLIC_IS_SELFHOSTED is baked into the client bundle at build time.
         PUBLIC_IS_SELFHOSTED: 'true'
-    container_name: pearl-dashboard
+    container_name: gecko-dashboard
     depends_on:
       migrate:
         condition: service_completed_successfully
@@ -203,7 +203,7 @@ services:
     build:
       context: .
       dockerfile: docker/Dockerfile.jobs
-    container_name: pearl-jobs
+    container_name: gecko-jobs
     depends_on:
       redis:
         condition: service_healthy
@@ -265,7 +265,7 @@ services:
 
   caddy:
     image: caddy:2-alpine
-    container_name: pearl-caddy
+    container_name: gecko-caddy
     depends_on:
       dashboard:
         condition: service_healthy

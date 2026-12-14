@@ -3339,11 +3339,11 @@ Container table (prod `docker-compose.deploy.yaml`; **rename `container_name` va
 
 | service | container_name (Pearl) | image / build | internal port | published | healthcheck | mem limit | volumes | depends_on |
 |---|---|---|---|---|---|---|---|---|
-| redis | `pearl-redis` | `redis:7-alpine`, `redis-server --appendonly yes` | 6379 | none | `redis-cli ping` 5s | none | `redis-data:/data` | - |
-| api | `pearl-api` | build `docker/Dockerfile.api` (node:20.19-slim, pnpm 10.19.0) | 3081 | none | node fetch `http://localhost:3081/` every 10s, start_period 40s, 12 retries | none | - | redis healthy |
-| dashboard | `pearl-dashboard` | build `docker/Dockerfile.dashboard` (arg `PUBLIC_IS_SELFHOSTED=true`) | 3082 | none | none | none | - | api healthy |
-| jobs | `pearl-jobs` | build `docker/Dockerfile.jobs` (node:20-bookworm-slim + ffmpeg), `CMD node apps/jobs/dist/index.js` | none | none | none | none | - | redis healthy |
-| caddy | `pearl-caddy` | `caddy:2-alpine`; `./docker/Caddyfile` ro | 80/443 | **80:80, 443:443** | none | none | `caddy-data:/data`, `caddy-config:/config` | dashboard |
+| redis | `gecko-redis` | `redis:7-alpine`, `redis-server --appendonly yes` | 6379 | none | `redis-cli ping` 5s | none | `redis-data:/data` | - |
+| api | `gecko-api` | build `docker/Dockerfile.api` (node:20.19-slim, pnpm 10.19.0) | 3081 | none | node fetch `http://localhost:3081/` every 10s, start_period 40s, 12 retries | none | - | redis healthy |
+| dashboard | `gecko-dashboard` | build `docker/Dockerfile.dashboard` (arg `PUBLIC_IS_SELFHOSTED=true`) | 3082 | none | none | none | - | api healthy |
+| jobs | `gecko-jobs` | build `docker/Dockerfile.jobs` (node:20-bookworm-slim + ffmpeg), `CMD node apps/jobs/dist/index.js` | none | none | none | none | - | redis healthy |
+| caddy | `gecko-caddy` | `caddy:2-alpine`; `./docker/Caddyfile` ro | 80/443 | **80:80, 443:443** | none | none | `caddy-data:/data`, `caddy-config:/config` | dashboard |
 
 All five `restart: unless-stopped`. Named volumes: `redis-data`, `caddy-data` (holds the Let's Encrypt account + certs - do not delete or you will re-issue and may hit rate limits), `caddy-config`.
 

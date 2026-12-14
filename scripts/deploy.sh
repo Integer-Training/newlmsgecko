@@ -10,7 +10,7 @@
 # 4 GB droplet (D13): images are built one at a time (api -> dashboard -> jobs), never in parallel
 # (COMPOSE_PARALLEL_LIMIT=1), and only one deploy may run at a time (flock below).
 #
-# Migrations run in the one-shot `migrate` service, which uses the pearl-api:local image, so the api image is built first
+# Migrations run in the one-shot `migrate` service, which uses the gecko-api:local image, so the api image is built first
 # and migrate is run BEFORE anything is recreated: if it exits non-zero the deploy aborts with the old containers still serving.
 #
 # The whole body is one function, called on the last line together with `exit`: bash parses the function completely
@@ -39,7 +39,7 @@ docker compose -f "$COMPOSE_FILE" build api
 docker compose -f "$COMPOSE_FILE" build dashboard
 docker compose -f "$COMPOSE_FILE" build jobs
 
-# Pre-flight migration (needs the freshly built pearl-api:local). Nothing is recreated until this succeeds.
+# Pre-flight migration (needs the freshly built gecko-api:local). Nothing is recreated until this succeeds.
 migrate_rc=0
 docker compose -f "$COMPOSE_FILE" run --rm --no-deps -T migrate || migrate_rc=$?
 if [ "$migrate_rc" -ne 0 ]; then
@@ -51,10 +51,10 @@ up_rc=0
 docker compose -f "$COMPOSE_FILE" up -d --build || up_rc=$?
 
 # `up -d` re-runs the (idempotent) migrate service as a dependency: double-check it finished cleanly.
-migrate_exit=$(docker inspect -f '{{.State.ExitCode}}' pearl-migrate 2>/dev/null || echo missing)
+migrate_exit=$(docker inspect -f '{{.State.ExitCode}}' gecko-migrate 2>/dev/null || echo missing)
 if [ "$migrate_exit" != "0" ]; then
   docker compose -f "$COMPOSE_FILE" logs migrate || true
-  echo "=== ABORT $(date -u): pearl-migrate exit code $migrate_exit ==="
+  echo "=== ABORT $(date -u): gecko-migrate exit code $migrate_exit ==="
   exit 1
 fi
 if [ "$up_rc" -ne 0 ]; then

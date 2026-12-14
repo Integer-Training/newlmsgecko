@@ -22,14 +22,14 @@ describe('docker-compose.deploy.yaml', () => {
     const migrate = service('migrate');
 
     expect(migrate).toContain("restart: 'no'");
-    expect(migrate).toContain('image: pearl-api:local');
+    expect(migrate).toContain('image: gecko-api:local');
     expect(migrate).toContain('pull_policy: never');
     expect(migrate).toContain("entrypoint: ['pnpm', '--filter', '@cio/db', 'db:setup']");
     expect(migrate).toContain('DIRECT_DATABASE_URL');
   });
 
   it('builds the api image under the tag the migrate service uses', () => {
-    expect(service('api')).toContain('image: pearl-api:local');
+    expect(service('api')).toContain('image: gecko-api:local');
   });
 
   it('makes api and dashboard wait for the migrator and skips the in-entrypoint setup on the api', () => {

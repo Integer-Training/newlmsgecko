@@ -176,7 +176,7 @@ order by occurred_at desc limit 50;
 - After a **Refer**, a newer draft shows as *Draft* (gradeable) then *Draft feedback* for both tutor and learner; a **Pass**
   closes uploads and grading for that item.
 - Every rejected request now shows its reason in the UI. To diagnose a "button does nothing" report on the server:
-  `docker logs pearl-api | grep <path>` — validator 400s are NOT written to the Activity log (`system_event_log`).
+  `docker logs gecko-api | grep <path>` — validator 400s are NOT written to the Activity log (`system_event_log`).
 
 ### Managing a learner's courses and tutor per course  *(2026-12-01)*
 
