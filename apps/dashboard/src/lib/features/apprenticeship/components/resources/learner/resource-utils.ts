@@ -17,7 +17,7 @@ export const STATUS_LABELS: Record<ResourceStatus, string> = {
   DOWNLOADED: 'Downloaded',
   SUBMITTED: 'Submitted',
   REFERRED: 'Referred back',
-  ACCEPTED: 'Accepted'
+  ACCEPTED: 'Passed'
 };
 
 export const STATUS_CLASSES: Record<ResourceStatus, string> = {

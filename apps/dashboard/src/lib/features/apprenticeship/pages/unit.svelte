@@ -289,7 +289,7 @@
                             </p>
                             <ProgressBar
                               actual={Math.min(100, Math.round((c.acceptedCount / Math.max(1, c.requiredCount)) * 100))}
-                              label="{c.code} evidence accepted"
+                              label="{c.code} evidence passed"
                             />
                           </div>
                           <div class="flex flex-wrap gap-2">

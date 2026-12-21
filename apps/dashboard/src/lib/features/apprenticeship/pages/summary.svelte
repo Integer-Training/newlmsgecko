@@ -300,7 +300,7 @@
               <h2 id="sm-evidence" class="font-medium">Evidence</h2>
               {@render figures([
                 ['Submitted', data.evidence.SUBMITTED],
-                ['Accepted', data.evidence.ACCEPTED],
+                ['Passed', data.evidence.ACCEPTED],
                 ['Referred', data.evidence.REFERRED]
               ])}
             </section>

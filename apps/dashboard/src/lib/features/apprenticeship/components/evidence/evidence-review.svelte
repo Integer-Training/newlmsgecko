@@ -68,7 +68,21 @@
   let note = $state('');
   let busy = $state<'ACCEPT' | 'REFER' | null>(null);
   let error = $state<string | null>(null);
-  let feedbackUploads = $state<UploadedFile[]>([]);
+  // Working list of feedback documents for this decision: seeded from what is already attached (a re-review of
+  // resubmitted evidence) so the first new upload does not drop the old ones; only sent when the user changed it.
+  // svelte-ignore state_referenced_locally
+  const initialFeedback = (detail.evidence.feedbackFiles ?? []).map((f) => ({
+    key: f.key,
+    name: f.name,
+    size: f.size ?? 0,
+    type: f.type ?? ''
+  }));
+  // svelte-ignore state_referenced_locally
+  let feedbackUploads = $state<UploadedFile[]>(initialFeedback.map((f) => ({ ...f })));
+  const feedbackChanged = $derived(
+    feedbackUploads.length !== initialFeedback.length ||
+      feedbackUploads.some((f, i) => f.key !== initialFeedback[i]?.key)
+  );
   let uploading = $state(false);
   // Add / replace after a decision (starts from what is already attached).
   // svelte-ignore state_referenced_locally
@@ -102,7 +116,7 @@
         (n) =>
           n.kind === 'GENERAL' &&
           (n.statusAtTime === 'ACCEPTED' || n.statusAtTime === 'REFERRED') &&
-          (!ev.createdBy || n.authorId !== ev.createdBy)
+          n.authorId !== ev.learnerId
       ) ?? null
   );
   // Resubmitted after a review: the old feedback still shows, labelled as such.
@@ -132,7 +146,7 @@
       decision,
       criterionIds: selected,
       ...(note.trim() ? { note: { body: note.trim(), kind: 'GENERAL' as const } } : {}),
-      ...(feedbackUploads.length > 0 ? { feedbackFiles: feedbackUploads } : {})
+      ...(feedbackChanged ? { feedbackFiles: feedbackUploads } : {})
     });
     busy = null;
     if (!res.ok) {
@@ -141,7 +155,6 @@
     }
     snackbar.success(decision === 'ACCEPT' ? 'Evidence passed' : 'Evidence referred back');
     note = '';
-    feedbackUploads = [];
     reopenOpen = false;
     onChanged({ reviewed: true });
   }

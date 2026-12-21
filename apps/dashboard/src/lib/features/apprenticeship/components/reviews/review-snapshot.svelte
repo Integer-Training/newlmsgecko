@@ -68,7 +68,7 @@
     {/if}
     {#if snapshot.counts}
       <span class="text-(--muted-foreground)">
-        Evidence: {snapshot.counts.accepted} accepted · {snapshot.counts.submitted} to mark · {snapshot.counts.referred}
+        Evidence: {snapshot.counts.accepted} passed · {snapshot.counts.submitted} to mark · {snapshot.counts.referred}
         referred
       </span>
     {/if}

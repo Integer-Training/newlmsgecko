@@ -150,7 +150,7 @@
 
     <p class="text-sm text-(--muted-foreground)">
       Evidence: <strong class="text-(--foreground)">{d.summary.counts.submitted}</strong> to mark ·
-      <strong class="text-(--foreground)">{d.summary.counts.accepted}</strong> accepted ·
+      <strong class="text-(--foreground)">{d.summary.counts.accepted}</strong> passed ·
       <strong class="text-(--foreground)">{d.summary.counts.referred}</strong> referred
     </p>
   </section>

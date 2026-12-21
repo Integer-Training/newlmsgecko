@@ -365,7 +365,8 @@ export async function setReviewFiles(actor: Actor, reviewId: string, input: Revi
   const known = new Set(
     await filterUploadKeysInOrg(
       enrolment.organizationId,
-      fresh.map((f) => f.key)
+      fresh.map((f) => f.key),
+      { learnerId: enrolment.learnerId, notRemoved: true }
     )
   );
   if (fresh.some((f) => !known.has(f.key))) throw badRequest('Upload the files before saving', 'files');

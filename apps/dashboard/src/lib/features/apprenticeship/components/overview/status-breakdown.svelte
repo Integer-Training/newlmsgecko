@@ -38,7 +38,7 @@
       title: 'Evidence',
       segments: [
         { key: 'submitted', label: 'To mark', value: breakdown.evidence.SUBMITTED, color: '#f59e0b' },
-        { key: 'accepted', label: 'Accepted', value: breakdown.evidence.ACCEPTED, color: '#16a34a' },
+        { key: 'accepted', label: 'Passed', value: breakdown.evidence.ACCEPTED, color: '#16a34a' },
         { key: 'referred', label: 'Referred', value: breakdown.evidence.REFERRED, color: '#e11d48' }
       ]
     },

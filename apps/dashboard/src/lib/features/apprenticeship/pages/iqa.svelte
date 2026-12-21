@@ -308,7 +308,7 @@
           <section class="rounded-lg border p-4" aria-labelledby="iqa-target">
             <h2 id="iqa-target" class="font-medium">Sampling target</h2>
             <p class="mt-1 text-sm text-(--muted-foreground)">
-              The share of each assessor's accepted evidence that should be sampled.
+              The share of each assessor's passed evidence that should be sampled.
             </p>
             <form
               class="mt-3 flex items-end gap-2"
@@ -343,14 +343,14 @@
           <section aria-labelledby="iqa-assessors">
             <h2 id="iqa-assessors" class="mb-2 font-medium">Coverage by assessor</h2>
             {#if coverage.assessors.length === 0}
-              <Empty title="No assessed evidence yet" description="Coverage appears once evidence has been accepted." />
+              <Empty title="No assessed evidence yet" description="Coverage appears once evidence has been passed." />
             {:else}
               <div class="overflow-x-auto rounded-lg border">
                 <Table.Root>
                   <Table.Header>
                     <Table.Row>
                       <Table.Head>Assessor</Table.Head>
-                      <Table.Head class="text-right">Accepted</Table.Head>
+                      <Table.Head class="text-right">Passed</Table.Head>
                       <Table.Head class="text-right">Sampled</Table.Head>
                       <Table.Head>Coverage</Table.Head>
                       <Table.Head class="text-right">Pending</Table.Head>
@@ -381,7 +381,7 @@
           <section aria-labelledby="iqa-units">
             <h2 id="iqa-units" class="mb-2 font-medium">Coverage by unit</h2>
             {#if coverage.units.length === 0}
-              <p class="text-sm text-(--muted-foreground)">No units with accepted evidence yet.</p>
+              <p class="text-sm text-(--muted-foreground)">No units with passed evidence yet.</p>
             {:else}
               {#each unitGroups as g (g.id)}
                 <h3 class="mt-3 mb-1 flex flex-wrap items-center gap-2 text-sm font-medium">
@@ -393,7 +393,7 @@
                     <Table.Header>
                       <Table.Row>
                         <Table.Head class="sticky left-0 bg-(--background)">Unit</Table.Head>
-                        <Table.Head class="text-right">Accepted</Table.Head>
+                        <Table.Head class="text-right">Passed</Table.Head>
                         <Table.Head class="text-right">Sampled</Table.Head>
                         <Table.Head>Coverage</Table.Head>
                       </Table.Row>
@@ -513,7 +513,7 @@
     <Dialog.Header>
       <Dialog.Title>Suggest sample</Dialog.Title>
       <Dialog.Description>
-        Random accepted evidence, enough to bring each assessor up to the {targetPct ?? ''}% target
+        Random passed evidence, enough to bring each assessor up to the {targetPct ?? ''}% target
         {programmeId || assessorId ? 'for the current filters' : ''}.
       </Dialog.Description>
     </Dialog.Header>

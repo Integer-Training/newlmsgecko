@@ -151,6 +151,16 @@ describe('review documents', () => {
     await expect(setReviewFiles(admin, REV, { files: [file(FOREIGN_KEY)] })).rejects.toMatchObject({ statusCode: 400 });
   });
 
+  it('a removed upload key cannot be re-attached (lookup is scoped to the learner and excludes removed rows)', async () => {
+    vi.mocked(q.filterUploadKeysInOrg).mockImplementationOnce((async (
+      _o: string,
+      keys: string[],
+      opts?: { notRemoved?: boolean }
+    ) => (opts?.notRemoved ? [] : keys)) as never);
+    await expect(setReviewFiles(admin, REV, { files: [file(OWN_KEY)] })).rejects.toMatchObject({ statusCode: 400 });
+    expect(q.filterUploadKeysInOrg).toHaveBeenCalledWith(ORG, [OWN_KEY], { learnerId: LRN, notRemoved: true });
+  });
+
   it('a key without a live upload row is rejected', async () => {
     vi.mocked(q.filterUploadKeysInOrg).mockResolvedValueOnce([]);
     await expect(setReviewFiles(admin, REV, { files: [file(OWN_KEY)] })).rejects.toMatchObject({ statusCode: 400 });

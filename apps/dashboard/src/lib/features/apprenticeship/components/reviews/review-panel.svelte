@@ -54,11 +54,15 @@
   let conflict = $state(false);
   let cancelOpen = $state(false);
 
+  let seededId = '';
   $effect(() => {
     const key = review ? `${review.id}|${review.updatedAt}` : '';
     void key;
     untrack(() => {
       if (!review) return;
+      // A same-review refresh (e.g. a document upload bumping updatedAt) must not wipe an unsaved draft.
+      if (seededId === review.id && dirty) return;
+      seededId = review.id;
       scheduledDate = review.scheduledDate;
       heldDate = review.heldDate ?? '';
       progressSummary = review.progressSummary ?? '';

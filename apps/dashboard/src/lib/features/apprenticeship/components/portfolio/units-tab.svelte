@@ -216,7 +216,7 @@
                         <ProgressBar
                           class="mt-0.5"
                           actual={Math.min(100, Math.round((c.acceptedCount / Math.max(1, c.requiredCount)) * 100))}
-                          label="{c.code} evidence accepted"
+                          label="{c.code} evidence passed"
                         />
                       </div>
                       <div>
