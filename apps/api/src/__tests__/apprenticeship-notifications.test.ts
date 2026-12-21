@@ -30,7 +30,9 @@ import {
   notifyEvidenceSubmitted,
   notifyOtjReviewed,
   notifyOtjSubmitted,
-  notifySafely
+  notifySafely,
+  notifyEvidenceFeedback,
+  notifyReviewDocument
 } from '@api/services/apprenticeship/notifications';
 
 beforeEach(() => vi.clearAllMocks());
@@ -129,6 +131,31 @@ describe('notifyEvidenceReviewed', () => {
       recipients: [{ userId: 'l-1' }],
       entityType: 'appr_evidence',
       entityId: 'ev-1'
+    });
+  });
+});
+
+describe('notifyEvidenceFeedback / notifyReviewDocument', () => {
+  it('feedback → its own type, the apprentice only, never clears the to-mark alerts', async () => {
+    await notifyEvidenceFeedback({ evidenceId: 'ev-1', learnerId: 'l-1', actorId: 't-1' });
+    expect(markNotificationsReadForEntity).not.toHaveBeenCalled();
+    expect(emitNotification).toHaveBeenCalledWith({
+      type: 'appr.evidence.feedback',
+      actorId: 't-1',
+      recipients: [{ userId: 'l-1' }],
+      entityType: 'appr_evidence',
+      entityId: 'ev-1'
+    });
+  });
+
+  it('review document → the apprentice on the review entity', async () => {
+    await notifyReviewDocument({ reviewId: 'r-1', learnerId: 'l-1', actorId: 't-1' });
+    expect(emitNotification).toHaveBeenCalledWith({
+      type: 'appr.review.document',
+      actorId: 't-1',
+      recipients: [{ userId: 'l-1' }],
+      entityType: 'appr_review',
+      entityId: 'r-1'
     });
   });
 });

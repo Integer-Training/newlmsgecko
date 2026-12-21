@@ -4,6 +4,7 @@ import {
   ZEnrolmentIdParam,
   ZEvidenceCreate,
   ZEvidenceDownload,
+  ZEvidenceFeedbackFiles,
   ZEvidenceIdParam,
   ZEvidenceListQuery,
   ZEvidenceNoteCreate,
@@ -21,6 +22,7 @@ import {
   listToMarkQueue,
   presignEvidenceUploads,
   reviewEvidence,
+  setEvidenceFeedbackFiles,
   signEvidenceDownloads,
   updateEvidence
 } from '@api/services/apprenticeship/evidence';
@@ -143,6 +145,24 @@ export const evidenceRouter = new Hono()
         return c.json({ success: true, data }, 200);
       } catch (error) {
         return handleError(c, error, 'Failed to review evidence');
+      }
+    }
+  )
+  .put(
+    '/:id/feedback-files',
+    requireStaff,
+    zValidator('param', ZEvidenceIdParam),
+    zValidator('json', ZEvidenceFeedbackFiles),
+    async (c) => {
+      try {
+        const data = await setEvidenceFeedbackFiles(
+          c.get('actor') as Actor,
+          c.req.valid('param').id,
+          c.req.valid('json')
+        );
+        return c.json({ success: true, data }, 200);
+      } catch (error) {
+        return handleError(c, error, 'Failed to update feedback documents');
       }
     }
   )

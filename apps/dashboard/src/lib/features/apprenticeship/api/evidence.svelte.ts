@@ -77,6 +77,8 @@ export interface EvidenceListItem {
   reviewedAt?: string | null;
   criteriaCount: number;
   fileCount: number;
+  /** Tutor feedback documents attached to the last review. */
+  feedbackCount?: number;
   /** The enrolment the evidence lives on; for a linked enrolment the list holds the pair's evidence. */
   homeEnrolmentId?: string;
   mappedQualifications?: MappedQualification[];
@@ -125,6 +127,10 @@ export interface EvidenceDetail {
     status: string;
     statusLabel: string;
     files: EvidenceFile[];
+    /** Tutor feedback documents from the last review (empty when none). */
+    feedbackFiles?: EvidenceFile[];
+    reviewedAt?: string | null;
+    reviewedBy?: string | null;
     /** The task this answers, if any. */
     taskId?: string | null;
     /** The workbook this is a completed copy of, if any. */
@@ -148,7 +154,7 @@ export interface EvidenceDetail {
   enrolmentId: string | null;
   /** Qualifications the evidence is mapped to (optional: the sheet falls back to the picker tree). */
   mappedQualifications?: MappedQualification[];
-  permissions: { canEdit: boolean; canReview: boolean };
+  permissions: { canEdit: boolean; canReview: boolean; canFeedback?: boolean };
 }
 
 export interface EvidenceType {
@@ -167,6 +173,7 @@ export interface ToMarkItem {
   programmeId: string;
   programmeTitle: string;
   criteriaCount: number;
+  feedbackCount?: number;
   typeKey?: string;
   typeLabel?: string | null;
   /** When it was (re)submitted for marking. */
@@ -300,9 +307,22 @@ class EvidenceApi {
 
   review(
     id: string,
-    body: { decision: 'ACCEPT' | 'REFER'; criterionIds: string[]; note?: { body: string; kind: 'AUDIT' | 'GENERAL' } }
+    body: {
+      decision: 'ACCEPT' | 'REFER';
+      criterionIds: string[];
+      note?: { body: string; kind: 'AUDIT' | 'GENERAL' };
+      /** Omit to keep the existing feedback documents. */
+      feedbackFiles?: UploadedFile[];
+    }
   ): Promise<CallResult<EvidenceMutation>> {
     return call(() => classroomio.apprenticeship.evidence[':id'].review.$post({ param: { id }, json: body }));
+  }
+
+  /** Staff: add / replace the feedback documents of an already-decided piece. */
+  setFeedbackFiles(id: string, files: UploadedFile[]): Promise<CallResult<{ evidence: { id: string } }>> {
+    return call(() =>
+      classroomio.apprenticeship.evidence[':id']['feedback-files'].$put({ param: { id }, json: { files } })
+    );
   }
 
   addNote(id: string, body: { body: string; kind: 'AUDIT' | 'GENERAL' }): Promise<CallResult<EvidenceNote>> {
@@ -356,6 +376,68 @@ class EvidenceApi {
       return { ok: true, data: { evidenceId: presign.data.evidenceId, files: uploaded } };
     } catch (error) {
       return { ok: false, error: uploadFailureText(error) };
+    }
+  }
+
+  /** Presign → PUT tutor feedback documents (staff). Same transfer as evidence files, purpose FEEDBACK. */
+  async uploadFeedback(
+    enrolmentId: string,
+    evidenceId: string,
+    files: File[],
+    onFileDone?: (index: number) => void
+  ): Promise<CallResult<UploadedFile[]>> {
+    const presign = await call<{ evidenceId: string; files: { name: string; key: string; uploadUrl: string }[] }>(() =>
+      classroomio.apprenticeship.evidence.presign.$post({
+        json: {
+          enrolmentId,
+          evidenceId,
+          purpose: 'FEEDBACK',
+          files: files.map((f) => ({ name: f.name, size: f.size, type: resolveUploadType(f.name, f.type) }))
+        }
+      })
+    );
+    if (!presign.ok) return presign;
+    const uploaded: UploadedFile[] = [];
+    for (let i = 0; i < files.length; i++) {
+      const target = presign.data.files[i];
+      const type = resolveUploadType(files[i].name, files[i].type);
+      try {
+        await axios.put(target.uploadUrl, files[i], { headers: { 'Content-Type': type } });
+      } catch (error) {
+        return { ok: false, error: uploadFailureText(error, files[i].name) };
+      }
+      uploaded.push({ key: target.key, name: files[i].name, size: files[i].size, type });
+      onFileDone?.(i);
+    }
+    return { ok: true, data: uploaded };
+  }
+
+  /** Download several files one after another (one signed-URL request; no popups — the browser may ask once to allow multiple downloads). */
+  async openFiles(evidenceId: string, keys: string[]): Promise<void> {
+    if (keys.length === 0) return;
+    if (keys.length === 1) return this.openFile(evidenceId, keys[0]);
+    const res = await call<Record<string, string>>(() =>
+      classroomio.apprenticeship.evidence.download.$post({ json: { evidenceId, keys } })
+    );
+    if (!res.ok) {
+      snackbar.error(res.error);
+      return;
+    }
+    const urls = keys.map((k) => res.data[k]).filter(Boolean);
+    if (urls.length === 0) {
+      snackbar.error('Could not open the files.');
+      return;
+    }
+    for (const [i, url] of urls.entries()) {
+      if (i > 0) await new Promise((resolve) => setTimeout(resolve, 600));
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = '';
+      a.rel = 'noopener';
+      a.style.display = 'none';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
     }
   }
 

@@ -42,12 +42,13 @@ function learnersTab(base: string): WorkspaceTab {
 /** Admin workspace tabs (/org/{site}/apprenticeships). */
 export function adminWorkspaceTabs(base: string): WorkspaceTab[] {
   return [
-    tab(base, 'summary', 'Overview', 'summary'),
+    tab(base, 'summary', 'Learner progress', 'summary'),
     learnersTab(base),
     tab(base, 'to-mark', 'To mark', 'to-mark', 'toMark'),
     tab(base, 'task-plans', 'Task plans', 'task-plans'),
     tab(base, 'iqa', 'Quality (IQA)', 'iqa'),
     tab(base, 'programmes', 'Programmes', 'programmes'),
+    tab(base, 'tutors', 'Tutors', 'tutors'),
     tab(base, 'settings', 'Settings', 'settings')
   ];
 }
@@ -56,7 +57,7 @@ export function adminWorkspaceTabs(base: string): WorkspaceTab[] {
 export function tutorWorkspaceTabs(base: string): WorkspaceTab[] {
   return [
     learnersTab(base),
-    tab(base, 'summary', 'Overview', 'summary'),
+    tab(base, 'summary', 'Learner progress', 'summary'),
     tab(base, 'to-mark', 'To mark', 'to-mark', 'toMark'),
     tab(base, 'iqa', 'IQA feedback', 'iqa')
   ];

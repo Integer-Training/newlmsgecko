@@ -108,7 +108,7 @@ export async function notifyOtjReviewed(ctx: {
   });
 }
 
-/** Evidence accepted or referred → the apprentice. Marking also clears every tutor's "to mark" alert for it. */
+/** Evidence passed (status ACCEPTED) or referred → the apprentice. Marking also clears every tutor's "to mark" alert for it. */
 export async function notifyEvidenceReviewed(ctx: {
   /** The marker — named in the apprentice's bell (absent on older rows). */
   actorId?: string | null;
@@ -123,6 +123,36 @@ export async function notifyEvidenceReviewed(ctx: {
     recipients: [{ userId: ctx.learnerId }],
     entityType: EVIDENCE_ENTITY,
     entityId: ctx.evidenceId
+  });
+}
+
+/** A feedback document was added to already-decided evidence → the apprentice. Never clears the tutors' alerts. */
+export async function notifyEvidenceFeedback(ctx: {
+  actorId?: string | null;
+  evidenceId: string;
+  learnerId: string;
+}): Promise<void> {
+  await emitNotification({
+    type: 'appr.evidence.feedback',
+    ...(ctx.actorId ? { actorId: ctx.actorId } : {}),
+    recipients: [{ userId: ctx.learnerId }],
+    entityType: EVIDENCE_ENTITY,
+    entityId: ctx.evidenceId
+  });
+}
+
+/** A document was added to a progress review → the apprentice. */
+export async function notifyReviewDocument(ctx: {
+  reviewId: string;
+  learnerId: string;
+  actorId?: string | null;
+}): Promise<void> {
+  await emitNotification({
+    type: 'appr.review.document',
+    ...(ctx.actorId ? { actorId: ctx.actorId } : {}),
+    recipients: [{ userId: ctx.learnerId }],
+    entityType: REVIEW_ENTITY,
+    entityId: ctx.reviewId
   });
 }
 

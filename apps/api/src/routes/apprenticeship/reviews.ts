@@ -1,7 +1,10 @@
 import {
   ZEnrolmentIdParam,
   ZReviewCreate,
+  ZReviewDownload,
+  ZReviewFiles,
   ZReviewIdParam,
+  ZReviewPresign,
   ZReviewSign,
   ZReviewUpdate
 } from '@cio/utils/validation/apprenticeship';
@@ -9,7 +12,10 @@ import {
   cancelReview,
   createReview,
   listReviews,
+  presignReviewFiles,
+  setReviewFiles,
   signReview,
+  signReviewDownloads,
   updateReview
 } from '@api/services/apprenticeship/reviews';
 
@@ -72,6 +78,42 @@ export const reviewsRouter = new Hono()
         return c.json({ success: true, data }, 200);
       } catch (error) {
         return handleError(c, error, 'Failed to sign review');
+      }
+    }
+  )
+  .post(
+    '/:id/presign',
+    requireStaff,
+    zValidator('param', ZReviewIdParam),
+    zValidator('json', ZReviewPresign),
+    async (c) => {
+      try {
+        const data = await presignReviewFiles(c.get('actor') as Actor, c.req.valid('param').id, c.req.valid('json'));
+        return c.json({ success: true, data }, 200);
+      } catch (error) {
+        return handleError(c, error, 'Failed to prepare review document upload');
+      }
+    }
+  )
+  .put('/:id/files', requireStaff, zValidator('param', ZReviewIdParam), zValidator('json', ZReviewFiles), async (c) => {
+    try {
+      const data = await setReviewFiles(c.get('actor') as Actor, c.req.valid('param').id, c.req.valid('json'));
+      return c.json({ success: true, data }, 200);
+    } catch (error) {
+      return handleError(c, error, 'Failed to update review documents');
+    }
+  })
+  .post(
+    '/:id/download',
+    requireApprMember,
+    zValidator('param', ZReviewIdParam),
+    zValidator('json', ZReviewDownload),
+    async (c) => {
+      try {
+        const data = await signReviewDownloads(c.get('actor') as Actor, c.req.valid('param').id, c.req.valid('json'));
+        return c.json({ success: true, data }, 200);
+      } catch (error) {
+        return handleError(c, error, 'Failed to get review documents');
       }
     }
   )

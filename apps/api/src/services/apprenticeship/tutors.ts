@@ -14,7 +14,10 @@ import {
   getAllocationIdForPair,
   getEnrolmentOverview,
   listProgrammeIdsForTutor,
+  listAssignableEnrolments,
   listProgrammeOptions,
+  listTutorsWithApprenticeships,
+  setTutorsForProgramme,
   listTutorsForProgramme,
   setProgrammesForTutor
 } from '@cio/db/queries/apprenticeship';
@@ -106,4 +109,56 @@ export async function removeNamedTutor(actor: Actor, enrolmentId: string, tutorI
   if (!allocationId) throw new AppError('This tutor is not a named tutor of this learner', ErrorCodes.NOT_FOUND, 404);
   await removeTutorAllocation(a.orgId, a, allocationId);
   return getEnrolmentTutors(a, enrolment.id);
+}
+
+// ── Apprenticeships › Tutors tab (admin) ──
+
+/** Every tutor of the org with their programmes and named-learner count. */
+export async function listApprTutors(actor: Actor) {
+  const a = assertAdmin(actor);
+  return listTutorsWithApprenticeships(a.orgId);
+}
+
+async function assertProgrammeInOrg(orgId: string, programmeId: string) {
+  const valid = await filterProgrammeIdsInOrg(orgId, [programmeId]);
+  if (valid.length !== 1) throw new AppError('Programme not found', ErrorCodes.NOT_FOUND, 404);
+}
+
+export async function getProgrammeTutors(actor: Actor, programmeId: string) {
+  const a = assertAdmin(actor);
+  await assertProgrammeInOrg(a.orgId, programmeId);
+  return { tutors: await listTutorsForProgramme(programmeId) };
+}
+
+/** Set a programme's tutors to exactly `tutorIds`; every id must be a TUTOR of this org. Idempotent. */
+export async function setProgrammeTutors(actor: Actor, programmeId: string, tutorIds: string[]) {
+  const a = assertAdmin(actor);
+  await assertProgrammeInOrg(a.orgId, programmeId);
+  for (const id of tutorIds) {
+    if ((await getOrgMemberRoleId(a.orgId, id)) !== ROLE.TUTOR) {
+      throw new AppError(
+        'One or more users are not tutors in this organization',
+        ErrorCodes.VALIDATION_ERROR,
+        400,
+        'tutorIds'
+      );
+    }
+  }
+  await runInTransaction((tx) => setTutorsForProgramme(a.orgId, programmeId, tutorIds, a.userId, tx));
+  await recordAudit({
+    actor: a,
+    action: 'appr.programme_tutors.set',
+    entityType: 'appr_programme',
+    entityId: programmeId,
+    metadata: { tutors: tutorIds.length }
+  });
+  return getProgrammeTutors(a, programmeId);
+}
+
+/** Active enrolments on these programmes, learners without a named tutor first (step 3 of Add tutor). */
+export async function listAssignableLearners(actor: Actor, programmeIds: string[]) {
+  const a = assertAdmin(actor);
+  const valid = await filterProgrammeIdsInOrg(a.orgId, programmeIds);
+  const rows = await listAssignableEnrolments(a.orgId, valid);
+  return rows.sort((x, y) => Number(x.hasNamedTutor) - Number(y.hasNamedTutor));
 }

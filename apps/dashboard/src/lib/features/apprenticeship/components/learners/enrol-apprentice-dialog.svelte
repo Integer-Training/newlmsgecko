@@ -10,6 +10,7 @@
   import { Checkbox } from '@cio/ui/base/checkbox';
   import RevealPanel from '$features/learner-management/components/reveal-panel.svelte';
   import { enrolmentsApi, type ApprenticeshipCreateBody } from '../../api/enrolments.svelte';
+  import { apprTutorsAdminApi, type ApprTutorRow } from '../../api/tutors-admin.svelte';
   import type { LearnerCheckResult } from '../../api/overview.types';
   import { fmtDate } from '../shared/format';
   import ProgrammeTypeChip from '../shared/programme-type-chip.svelte';
@@ -281,6 +282,49 @@
   $effect(() => {
     if (!open) untrack(reset);
   });
+
+  // Tutors of the chosen programmes first (labelled), everyone else after. Loaded when the Tutor step opens.
+  let tutorRows = $state<ApprTutorRow[]>([]);
+  $effect(() => {
+    if (open && step === 3 && tutorRows.length === 0) {
+      void apprTutorsAdminApi.list().then((r) => {
+        if (r.ok) tutorRows = r.data;
+      });
+    }
+  });
+  // "+ Add tutor" opens the Tutors page in a new tab: when this window is back in front, reload the tutor lists so the
+  // new tutor is selectable without closing the wizard.
+  $effect(() => {
+    if (!open) return;
+    let refreshing = false;
+    const refresh = async () => {
+      if (refreshing || document.visibilityState === 'hidden') return;
+      refreshing = true;
+      try {
+        await enrolmentsApi.loadOptions();
+        const r = await apprTutorsAdminApi.list();
+        if (r.ok) tutorRows = r.data;
+      } finally {
+        refreshing = false;
+      }
+    };
+    window.addEventListener('focus', refresh);
+    document.addEventListener('visibilitychange', refresh);
+    return () => {
+      window.removeEventListener('focus', refresh);
+      document.removeEventListener('visibilitychange', refresh);
+    };
+  });
+  const tutorGroups = $derived.by(() => {
+    const planned = new Set(plan.map((p) => p.programmeId));
+    const forProgramme = new Set(tutorRows.filter((t) => t.programmes.some((p) => planned.has(p.id))).map((t) => t.id));
+    const all = enrolmentsApi.tutors;
+    return {
+      programme: all.filter((t) => forProgramme.has(t.id)),
+      others: all.filter((t) => !forProgramme.has(t.id))
+    };
+  });
+  const tutorsHref = $derived(`${programmesBase}/tutors`);
 
   const tutorLabel = $derived.by(() => {
     const t = enrolmentsApi.tutors.find((x) => x.id === tutorId);
@@ -571,11 +615,17 @@
             <Select.Root type="single" bind:value={tutorId}>
               <Select.Trigger id="ea-tutor" class="ui:w-full">{tutorLabel}</Select.Trigger>
               <Select.Content>
-                {#each enrolmentsApi.tutors as t (t.id)}
+                {#each tutorGroups.programme as t (t.id)}
+                  <Select.Item value={t.id}>{t.name ?? t.email ?? 'Tutor'} (programme tutor)</Select.Item>
+                {/each}
+                {#each tutorGroups.others as t (t.id)}
                   <Select.Item value={t.id}>{t.name ?? t.email ?? 'Tutor'}</Select.Item>
                 {/each}
               </Select.Content>
             </Select.Root>
+            <a href={tutorsHref} target="_blank" rel="noopener" class="text-xs text-(--primary) hover:underline">
+              + Add tutor
+            </a>
           </div>
           {#if !addingToExisting}
             <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">

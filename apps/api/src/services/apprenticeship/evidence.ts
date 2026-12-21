@@ -11,6 +11,7 @@ import {
 } from '@api/services/apprenticeship/access';
 import {
   notifyGatewayReadyOrRelease,
+  notifyEvidenceFeedback,
   notifyEvidenceReviewed,
   notifyEvidenceSubmitted,
   notifySafely
@@ -54,7 +55,12 @@ import {
   type ApprEvidenceFile,
   type ApprEvidenceRow
 } from '@cio/db/queries/apprenticeship';
-import { apprenticeshipEvidenceKeyPrefix, generateApprenticeshipEvidenceFileKey } from '@cio/core/utils/upload';
+import {
+  apprenticeshipEvidenceFeedbackKeyPrefix,
+  apprenticeshipEvidenceKeyPrefix,
+  generateApprenticeshipEvidenceFeedbackFileKey,
+  generateApprenticeshipEvidenceFileKey
+} from '@cio/core/utils/upload';
 import { generateDocumentDownloadPresignedUrls, generateDocumentUploadPresignedUrl } from '@cio/core/utils/s3';
 import {
   APPR_EVIDENCE_STATUS_LABELS,
@@ -64,6 +70,7 @@ import {
 import { isUniqueConstraintViolation } from '@cio/utils/errors';
 import type {
   EvidenceCreateInput,
+  EvidenceFeedbackFilesInput,
   EvidenceFileInput,
   EvidenceNoteCreateInput,
   EvidencePresignInput,
@@ -146,12 +153,15 @@ async function assertFileKeys(
   files: EvidenceFileInput[],
   prefix: string,
   scope: { organizationId: string; learnerId: string },
-  existing: ApprEvidenceFile[] = []
+  existing: ApprEvidenceFile[] = [],
+  /** Evidence files must never point into the reviewer-feedback namespace (it sits under the evidence prefix). */
+  forbiddenPrefix?: string,
+  field = 'files'
 ): Promise<void> {
   const owned = new Set(existing.map((f) => f.key));
   for (const f of files) {
-    if (!owned.has(f.key) && !f.key.startsWith(prefix))
-      throw badRequest('Invalid file reference for this evidence', 'files');
+    if ((forbiddenPrefix && f.key.startsWith(forbiddenPrefix)) || (!owned.has(f.key) && !f.key.startsWith(prefix)))
+      throw badRequest('Invalid file reference for this evidence', field);
     assertAllowedFile(f);
   }
   // NEW keys must still be a live upload issued to this learner (the clean-up job may have collected an old one).
@@ -161,7 +171,7 @@ async function assertFileKeys(
     await filterUploadKeysInOrg(scope.organizationId, fresh, { learnerId: scope.learnerId, notRemoved: true })
   );
   if (fresh.some((k) => !live.has(k))) {
-    throw badRequest('This file upload has expired — please upload it again', 'files');
+    throw badRequest('This file upload has expired — please upload it again', field);
   }
 }
 
@@ -175,6 +185,11 @@ function toStoredFiles(
   return files.map(
     (f) => byKey.get(f.key) ?? { key: f.key, name: f.name, size: f.size, type: f.type, uploadedBy, uploadedAt: now }
   );
+}
+
+function feedbackKeysDropped(existing: ApprEvidenceFile[], next: { key: string }[]): string[] {
+  const kept = new Set(next.map((f) => f.key));
+  return existing.map((f) => f.key).filter((k) => !kept.has(k));
 }
 
 const atEpa = () => new AppError('Your apprenticeship is at end-point assessment', ErrorCodes.FORBIDDEN, 403);
@@ -327,6 +342,7 @@ export async function getEvidenceDetail(actor: Actor, evidenceId: string) {
   return {
     evidence: {
       ...evidence,
+      feedbackFiles: evidence.feedbackFiles ?? [],
       resourceTitle: evidence.resourceId
         ? ((await getResource(evidence.resourceId, evidence.organizationId))?.title ?? null)
         : null,
@@ -344,7 +360,9 @@ export async function getEvidenceDetail(actor: Actor, evidenceId: string) {
         (actor.authenticated &&
           actor.userId === evidence.learnerId &&
           ['SUBMITTED', 'REFERRED'].includes(evidence.status)),
-      canReview: canReview(actor, evidence)
+      canReview: canReview(actor, evidence),
+      /** Staff with access: may add / replace feedback documents after the decision. */
+      canFeedback: isStaff(actor)
     }
   };
 }
@@ -401,7 +419,14 @@ export async function listToMarkQueue(actor: Actor, query: { programmeId?: strin
 export async function presignEvidenceUploads(actor: Actor, input: EvidencePresignInput) {
   const enrolment = await getEnrolmentForActor(actor, input.enrolmentId);
   await assertEnrolmentWritable(enrolment);
-  await assertLearnerMayAddEvidence(actor, enrolment);
+  const feedback = input.purpose === 'FEEDBACK';
+  if (feedback) {
+    // Reviewer feedback: staff only, for an existing piece of this learner's evidence they can review.
+    assertStaff(actor);
+    if (!input.evidenceId) throw badRequest('Feedback files need an existing evidence', 'evidenceId');
+  } else {
+    await assertLearnerMayAddEvidence(actor, enrolment);
+  }
 
   let evidenceId = input.evidenceId;
   // Keys live under the evidence's HOME programme: the enrolment's own for a new piece, the piece's for an existing one.
@@ -413,8 +438,10 @@ export async function presignEvidenceUploads(actor: Actor, input: EvidencePresig
       // counterpart (a pair's Evidence tab lists both), and editable by the caller.
       const { programmeIds } = await getPairProgrammes(enrolment);
       if (existing.learnerId !== enrolment.learnerId || !programmeIds.includes(existing.programmeId)) throw notFound();
-      assertCanEdit(actor, existing);
+      if (!feedback) assertCanEdit(actor, existing);
       homeProgrammeId = existing.programmeId;
+    } else if (feedback) {
+      throw notFound();
     }
   } else {
     evidenceId = randomUUID();
@@ -425,7 +452,9 @@ export async function presignEvidenceUploads(actor: Actor, input: EvidencePresig
     input.files.map(async (f) => {
       let key: string;
       try {
-        key = generateApprenticeshipEvidenceFileKey(homeProgrammeId, enrolment.learnerId, evidenceId!, f.name);
+        key = feedback
+          ? generateApprenticeshipEvidenceFeedbackFileKey(homeProgrammeId, enrolment.learnerId, evidenceId!, f.name)
+          : generateApprenticeshipEvidenceFileKey(homeProgrammeId, enrolment.learnerId, evidenceId!, f.name);
       } catch {
         throw badRequest(`"${f.name}" needs a file extension`, 'files');
       }
@@ -447,7 +476,7 @@ export async function presignEvidenceUploads(actor: Actor, input: EvidencePresig
 /** Signed download URLs. Every key must be listed on THIS evidence row, which the caller can already see. */
 export async function signEvidenceDownloads(actor: Actor, evidenceId: string, keys: string[]) {
   const evidence = await loadEvidenceForActor(actor, evidenceId);
-  const owned = new Set(evidence.files.map((f) => f.key));
+  const owned = new Set([...evidence.files, ...(evidence.feedbackFiles ?? [])].map((f) => f.key));
   if (!keys.every((k) => owned.has(k))) {
     throw new AppError('You do not have access to these files', ErrorCodes.FORBIDDEN, 403);
   }
@@ -473,13 +502,19 @@ export async function createEvidence(actor: Actor, enrolmentId: string, input: E
   const pair = await getPairProgrammes(enrolment);
   const criterionIds = await assertCriteriaInProgrammes(pair.programmeIds, input.criterionIds);
   await assertCriteriaMappable(enrolment, pair.programmeIds, criterionIds);
+  // Criteria are optional, except on evidence that is created already passed (it counts towards progress).
+  if (status === 'ACCEPTED' && criterionIds.length === 0) {
+    throw badRequest('Choose at least one criterion for evidence that is already passed', 'criterionIds');
+  }
 
   if (input.files.length > 0 && !input.evidenceId) throw badRequest('Upload the files before saving', 'files');
   const evidenceId = input.evidenceId ?? randomUUID();
   await assertFileKeys(
     input.files,
     apprenticeshipEvidenceKeyPrefix(enrolment.programmeId, enrolment.learnerId, evidenceId),
-    enrolment
+    enrolment,
+    [],
+    apprenticeshipEvidenceFeedbackKeyPrefix(enrolment.programmeId, enrolment.learnerId, evidenceId)
   );
 
   if (input.taskId) await assertTaskForEvidence(input.taskId, enrolment);
@@ -588,12 +623,16 @@ export async function updateEvidence(actor: Actor, evidenceId: string, input: Ev
   const criterionIds = input.criterionIds
     ? await assertCriteriaInProgrammes(pair?.programmeIds ?? [evidence.programmeId], input.criterionIds)
     : undefined;
+  if (criterionIds && criterionIds.length === 0 && evidence.status === 'ACCEPTED') {
+    throw badRequest('Passed evidence needs at least one criterion', 'criterionIds');
+  }
   if (input.files) {
     await assertFileKeys(
       input.files,
       apprenticeshipEvidenceKeyPrefix(evidence.programmeId, evidence.learnerId, evidence.id),
       evidence,
-      evidence.files
+      evidence.files,
+      apprenticeshipEvidenceFeedbackKeyPrefix(evidence.programmeId, evidence.learnerId, evidence.id)
     );
   }
 
@@ -693,6 +732,17 @@ export async function reviewEvidence(actor: Actor, evidenceId: string, input: Ev
   }
   const enrolment = await getApprEnrolmentByProgrammeLearner(evidence.programmeId, evidence.learnerId);
   if (enrolment) await assertEnrolmentWritable(enrolment);
+  const feedbackInput = input.feedbackFiles;
+  if (feedbackInput) {
+    await assertFileKeys(
+      feedbackInput,
+      apprenticeshipEvidenceFeedbackKeyPrefix(evidence.programmeId, evidence.learnerId, evidence.id),
+      evidence,
+      evidence.feedbackFiles ?? [],
+      undefined,
+      'feedbackFiles'
+    );
+  }
   const criterionIds = input.criterionIds.length
     ? await assertCriteriaInProgrammes(
         enrolment
@@ -707,11 +757,25 @@ export async function reviewEvidence(actor: Actor, evidenceId: string, input: Ev
     const updated = await updateApprEvidence(
       tx,
       evidenceId,
-      { status: next, reviewedBy: a.userId, reviewedAt: new Date().toISOString() },
+      {
+        status: next,
+        reviewedBy: a.userId,
+        reviewedAt: new Date().toISOString(),
+        ...(feedbackInput
+          ? { feedbackFiles: toStoredFiles(feedbackInput, evidence.feedbackFiles ?? [], a.userId) }
+          : {})
+      },
       evidence.status
     );
     if (!updated) throw new AppError('This evidence was just reviewed by someone else', ErrorCodes.CONFLICT, 409);
     if (criterionIds) await replaceEvidenceCriteria(tx, evidenceId, criterionIds, 'STAFF');
+    if (feedbackInput) {
+      await markUploadsAttached(
+        feedbackInput.map((f) => f.key),
+        tx
+      );
+      await markUploadsRemoved(feedbackKeysDropped(evidence.feedbackFiles ?? [], feedbackInput), tx);
+    }
     await insertEvidenceNote(tx, {
       evidenceId,
       authorId: a.userId,
@@ -751,6 +815,68 @@ export async function reviewEvidence(actor: Actor, evidenceId: string, input: Ev
     })
   );
   return { evidence: result.evidence, summary: result.detail ? toProgressSummary(result.detail) : null };
+}
+
+/**
+ * Add / replace the reviewer's feedback documents AFTER the decision (ACCEPTED or REFERRED only; while it is SUBMITTED
+ * the documents travel with the review itself). Staff scoped by access; the apprentice is told in-app.
+ */
+export async function setEvidenceFeedbackFiles(actor: Actor, evidenceId: string, input: EvidenceFeedbackFilesInput) {
+  const a = assertStaff(actor);
+  const evidence = await loadEvidenceForActor(actor, evidenceId);
+  if (!['ACCEPTED', 'REFERRED'].includes(evidence.status)) {
+    throw new AppError(
+      'Feedback documents can be changed once the evidence has been passed or referred',
+      ErrorCodes.CONFLICT,
+      409
+    );
+  }
+  const enrolment = await getApprEnrolmentByProgrammeLearner(evidence.programmeId, evidence.learnerId);
+  if (enrolment) await assertEnrolmentWritable(enrolment);
+  const existing = evidence.feedbackFiles ?? [];
+  await assertFileKeys(
+    input.files,
+    apprenticeshipEvidenceFeedbackKeyPrefix(evidence.programmeId, evidence.learnerId, evidence.id),
+    evidence,
+    existing,
+    undefined,
+    'files'
+  );
+  const existingKeys = new Set(existing.map((f) => f.key));
+  const added = input.files.filter((f) => !existingKeys.has(f.key));
+  const dropped = feedbackKeysDropped(existing, input.files);
+  const stored = toStoredFiles(input.files, existing, a.userId);
+
+  const updated = await runInTransaction(async (tx) => {
+    await lockPairAndAssertOpen(tx, a, enrolment?.id);
+    const row = await updateApprEvidence(tx, evidenceId, { feedbackFiles: stored }, evidence.status);
+    if (!row) throw new AppError('This evidence was just changed — reload and try again', ErrorCodes.CONFLICT, 409);
+    await markUploadsAttached(
+      input.files.map((f) => f.key),
+      tx
+    );
+    await markUploadsRemoved(dropped, tx);
+    await insertEvidenceNote(tx, {
+      evidenceId,
+      authorId: a.userId,
+      kind: 'AUDIT',
+      body: existing.length === 0 && stored.length > 0 ? 'Feedback document added' : 'Feedback documents updated',
+      statusAtTime: row.status
+    });
+    return row;
+  });
+
+  await audit(actor, 'appr.evidence.feedback_files', evidenceId, { files: stored.length, added: added.length });
+  if (added.length > 0) {
+    await notifySafely('evidence feedback', () =>
+      notifyEvidenceFeedback({
+        actorId: a.userId,
+        evidenceId,
+        learnerId: evidence.learnerId
+      })
+    );
+  }
+  return { evidence: updated };
 }
 
 export async function addEvidenceNote(actor: Actor, evidenceId: string, input: EvidenceNoteCreateInput) {

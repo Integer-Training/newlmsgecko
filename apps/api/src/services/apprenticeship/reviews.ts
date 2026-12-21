@@ -1,4 +1,5 @@
 import { AppError, ErrorCodes } from '@api/utils/errors';
+import { assertAllowedFile } from '@api/services/apprenticeship/checks';
 import {
   assertCarrierWritable,
   assertStaff,
@@ -9,7 +10,11 @@ import {
 } from '@api/services/apprenticeship/access';
 import { ensureFirstReview } from '@cio/core/services/apprenticeship/maintenance';
 import { toProgressSummary } from '@api/services/apprenticeship/enrolment';
-import { notifyReviewReadyToSign, notifySafely } from '@api/services/apprenticeship/notifications';
+import {
+  notifyReviewDocument,
+  notifyReviewReadyToSign,
+  notifySafely
+} from '@api/services/apprenticeship/notifications';
 import { buildEnrolmentProgress, todayIso } from '@api/services/apprenticeship/progress';
 import type { Actor } from '@cio/db/actor';
 import { recordAudit } from '@cio/db/audit';
@@ -18,15 +23,28 @@ import {
   countOpenReviews,
   getApprEnrolment,
   getApprProgramme,
+  filterUploadKeysInOrg,
   getApprReview,
   insertApprReview,
+  insertApprUploads,
+  markUploadsAttached,
+  markUploadsRemoved,
   listReviewsForEnrolment,
   updateApprReviewIfUnchanged,
   type ApprReviewRow
 } from '@cio/db/queries/apprenticeship';
+import { apprenticeshipReviewKeyPrefix, generateApprenticeshipReviewFileKey } from '@cio/core/utils/upload';
+import { generateDocumentDownloadPresignedUrls, generateDocumentUploadPresignedUrl } from '@cio/core/utils/s3';
 import { APPR_REVIEW_STATUS_LABELS, type ApprReviewStatus } from '@cio/utils/constants/apprenticeship';
 import { firstReviewDate, isReviewOverdue, reviewFullySigned } from '@cio/utils/functions/apprenticeship-progress';
-import type { ReviewCreateInput, ReviewSignInput, ReviewUpdateInput } from '@cio/utils/validation/apprenticeship';
+import type {
+  ReviewCreateInput,
+  ReviewDownloadInput,
+  ReviewFilesInput,
+  ReviewPresignInput,
+  ReviewSignInput,
+  ReviewUpdateInput
+} from '@cio/utils/validation/apprenticeship';
 
 // Gecko Apprenticeships — progress reviews (every programme.reviewIntervalWeeks). Lifecycle:
 //   SCHEDULED → DRAFT → AWAITING_SIGNATURES → COMPLETE (automatic on the last of the three signatures), or CANCELLED.
@@ -290,4 +308,112 @@ export async function signReview(actor: Actor, reviewId: string, input: ReviewSi
 
   await audit(actor, 'appr.review.signed', review.id, { role: input.role, completed: complete });
   return { ...shapeReview(result.updated, today), scheduledNext: result.scheduledNext };
+}
+
+// ── Review documents (the signed / written-up review record) ──
+// Deliberately NOT part of updateReview: attaching a document never touches the content or signature locks, so staff can
+// add or replace the record at any time except on a CANCELLED review. The apprentice can see and download them, never change them.
+
+function assertNotCancelled(review: ApprReviewRow) {
+  if (review.status === 'CANCELLED') throw conflict('This review was cancelled');
+}
+
+/** Presigned PUT urls for review documents (staff). Keys sit under this review's prefix and are tracked in appr_upload. */
+export async function presignReviewFiles(actor: Actor, reviewId: string, input: ReviewPresignInput) {
+  const a = assertStaff(actor);
+  const { review, enrolment } = await loadReview(actor, reviewId);
+  await assertCarrierWritable(enrolment);
+  assertNotCancelled(review);
+  for (const f of input.files) assertAllowedFile(f);
+  const files = await Promise.all(
+    input.files.map(async (f) => {
+      let key: string;
+      try {
+        key = generateApprenticeshipReviewFileKey(enrolment.programmeId, enrolment.learnerId, review.id, f.name);
+      } catch {
+        throw badRequest(`"${f.name}" needs a file extension`, 'files');
+      }
+      return { name: f.name, key, uploadUrl: await generateDocumentUploadPresignedUrl(key, f.type) };
+    })
+  );
+  await insertApprUploads(
+    files.map((f) => ({
+      organizationId: enrolment.organizationId,
+      learnerId: enrolment.learnerId,
+      ownerId: a.userId,
+      key: f.key
+    }))
+  );
+  return { reviewId: review.id, files };
+}
+
+/** Replace the review's document list (staff). Any status except CANCELLED; the review's lock / signatures are untouched. */
+export async function setReviewFiles(actor: Actor, reviewId: string, input: ReviewFilesInput) {
+  const a = assertStaff(actor);
+  const { review, enrolment } = await loadReview(actor, reviewId);
+  await assertCarrierWritable(enrolment);
+  assertNotCancelled(review);
+  if (input.expectedUpdatedAt && Date.parse(input.expectedUpdatedAt) !== Date.parse(review.updatedAt)) {
+    throw conflict('This review was just changed by someone else — reload and try again');
+  }
+
+  const prefix = apprenticeshipReviewKeyPrefix(enrolment.programmeId, enrolment.learnerId, review.id);
+  const owned = new Set(review.files.map((f) => f.key));
+  for (const f of input.files) assertAllowedFile(f);
+  const fresh = input.files.filter((f) => !owned.has(f.key));
+  if (fresh.some((f) => !f.key.startsWith(prefix))) throw badRequest('Invalid file reference', 'files');
+  const known = new Set(
+    await filterUploadKeysInOrg(
+      enrolment.organizationId,
+      fresh.map((f) => f.key)
+    )
+  );
+  if (fresh.some((f) => !known.has(f.key))) throw badRequest('Upload the files before saving', 'files');
+
+  const byKey = new Map(review.files.map((f) => [f.key, f]));
+  const now = new Date().toISOString();
+  const next = input.files.map(
+    (f) =>
+      byKey.get(f.key) ?? {
+        key: f.key,
+        name: f.name,
+        size: f.size,
+        type: f.type,
+        uploadedBy: a.userId,
+        uploadedAt: now
+      }
+  );
+  const keptKeys = new Set(next.map((f) => f.key));
+  const dropped = review.files.map((f) => f.key).filter((k) => !keptKeys.has(k));
+
+  const updated = await runInTransaction(async (tx) => {
+    const row = await updateApprReviewIfUnchanged(tx, review.id, review.updatedAt, { files: next });
+    if (!row) return null;
+    await markUploadsAttached(
+      fresh.map((f) => f.key),
+      tx
+    );
+    if (dropped.length > 0) await markUploadsRemoved(dropped, tx);
+    return row;
+  });
+  if (!updated) throw conflict('This review was just changed by someone else — reload and try again');
+
+  await audit(actor, 'appr.review.files_updated', review.id, {
+    added: fresh.map((f) => f.name),
+    removed: review.files.filter((f) => dropped.includes(f.key)).map((f) => f.name)
+  });
+  if (fresh.length > 0) {
+    await notifySafely('review document', () =>
+      notifyReviewDocument({ reviewId: review.id, learnerId: enrolment.learnerId, actorId: a.userId })
+    );
+  }
+  return shapeReview(updated, todayIso());
+}
+
+/** Signed GET urls for review documents: staff with access, or the apprentice on their own review. Keys must be on THIS review. */
+export async function signReviewDownloads(actor: Actor, reviewId: string, input: ReviewDownloadInput) {
+  const { review } = await loadReview(actor, reviewId);
+  const owned = new Set(review.files.map((f) => f.key));
+  if (!input.keys.every((k) => owned.has(k))) throw forbidden('You do not have access to these files');
+  return generateDocumentDownloadPresignedUrls(input.keys);
 }

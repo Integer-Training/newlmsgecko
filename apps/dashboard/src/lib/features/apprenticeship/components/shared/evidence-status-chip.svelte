@@ -6,6 +6,11 @@
     status: string;
   }
   let { status }: Props = $props();
+
+  // Owner rename: an ACCEPTED piece of evidence reads "Passed" (the status value itself is unchanged).
+  const label = $derived(
+    status === 'ACCEPTED' ? 'Passed' : (APPR_EVIDENCE_STATUS_LABELS[status as ApprEvidenceStatus] ?? status)
+  );
 </script>
 
 <span
@@ -13,5 +18,5 @@
     status
   ] ?? 'bg-(--muted) text-(--muted-foreground)'}"
 >
-  {APPR_EVIDENCE_STATUS_LABELS[status as ApprEvidenceStatus] ?? status}
+  {label}
 </span>

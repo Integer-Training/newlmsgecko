@@ -52,6 +52,7 @@ type ReviewPatch = Partial<
     | 'employerRecordedBy'
     | 'nextReviewDate'
     | 'dueNotifiedAt'
+    | 'files'
   >
 >;
 

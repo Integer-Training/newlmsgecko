@@ -13,6 +13,7 @@ export type ApprEvidenceFile = ApprEvidenceRow['files'][number];
 
 const criteriaCountOf = sql<number>`(select count(*) from appr_evidence_criterion ec where ec.evidence_id = ${sql.raw('"appr_evidence"."id"')})::int`;
 const fileCountOf = sql<number>`jsonb_array_length(${schema.apprEvidence.files})::int`;
+const feedbackCountOf = sql<number>`jsonb_array_length(${schema.apprEvidence.feedbackFiles})::int`;
 
 export async function getApprEvidence(evidenceId: string, client: DbOrTxClient = db) {
   const [row] = await client.select().from(schema.apprEvidence).where(eq(schema.apprEvidence.id, evidenceId)).limit(1);
@@ -56,7 +57,8 @@ export async function listEvidenceForLearner(
       resourceId: ev.resourceId,
       resourceTitle: sql<string | null>`(select r.title from appr_resource r where r.id = ${ev.resourceId})`,
       criteriaCount: criteriaCountOf,
-      fileCount: fileCountOf
+      fileCount: fileCountOf,
+      feedbackCount: feedbackCountOf
     })
     .from(ev)
     .leftJoin(
@@ -134,6 +136,7 @@ export async function updateApprEvidence(
       | 'includeOtj'
       | 'status'
       | 'files'
+      | 'feedbackFiles'
       | 'reviewedBy'
       | 'reviewedAt'
       | 'taskId'
@@ -253,6 +256,7 @@ export async function listEvidenceForCriterion(
       snippet: sql<string>`left(${ev.details}, 200)`,
       status: ev.status,
       fileCount: fileCountOf,
+      feedbackCount: feedbackCountOf,
       createdAt: ev.createdAt
     })
     .from(schema.apprEvidenceCriterion)
@@ -360,6 +364,7 @@ export async function listToMark(
       resourceId: ev.resourceId,
       resourceTitle: sql<string | null>`(select r.title from appr_resource r where r.id = ${ev.resourceId})`,
       criteriaCount: criteriaCountOf,
+      feedbackCount: feedbackCountOf,
       submittedAt: ev.updatedAt,
       taskId: ev.taskId,
       taskTitle: sql<string | null>`(select tt.title from appr_task tt where tt.id = ${ev.taskId})`,

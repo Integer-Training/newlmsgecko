@@ -5,6 +5,9 @@
   import ArrowDownIcon from '@lucide/svelte/icons/arrow-down';
   import GripVerticalIcon from '@lucide/svelte/icons/grip-vertical';
   import EllipsisIcon from '@lucide/svelte/icons/ellipsis';
+  import DownloadIcon from '@lucide/svelte/icons/download';
+  import { snackbar } from '$features/ui/snackbar/store';
+  import { resourcesLearnerApi } from '../../../api/resources-learner.svelte';
   import { resourcesAdminApi, type ResourceItem } from '../../../api/resources-admin.svelte';
   import { fmtBytes } from '../../shared/format';
   import KindChip from './kind-chip.svelte';
@@ -36,6 +39,28 @@
   const archived = $derived(r.status === 'ARCHIVED');
   const busy = $derived(resourcesAdminApi.busy.includes(r.id));
   const canDelete = $derived(r.evidenceCount === 0);
+  let downloading = $state(false);
+  // Staff download any kind straight from the row (presigned attachment URL; no enrolment, so no learner activity).
+  async function download() {
+    if (downloading) return;
+    downloading = true;
+    try {
+      const res = await resourcesLearnerApi.download(r.id, '');
+      if (!res.ok) {
+        snackbar.error(res.error);
+        return;
+      }
+      const a = document.createElement('a');
+      a.href = res.data.url;
+      a.download = res.data.fileName || r.file.name;
+      a.rel = 'noopener';
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+    } finally {
+      downloading = false;
+    }
+  }
   const open = (dialog: 'edit' | 'replace' | 'move' | 'delete') =>
     (resourcesAdminApi.dialog = { mode: dialog, resource: r });
 </script>
@@ -98,6 +123,18 @@
     </p>
   </div>
 
+  <Button
+    variant="ghost"
+    size="icon-sm"
+    class="hidden sm:inline-flex"
+    disabled={busy || downloading}
+    aria-label="Download {r.title}"
+    title="Download"
+    onclick={download}
+  >
+    <DownloadIcon class="size-4" />
+  </Button>
+
   <DropdownMenu.Root>
     <DropdownMenu.Trigger>
       {#snippet child({ props })}
@@ -110,6 +147,7 @@
       <DropdownMenu.Item onclick={() => (resourcesAdminApi.dialog = { mode: 'preview', resource: r })}
         >Preview as learner</DropdownMenu.Item
       >
+      <DropdownMenu.Item disabled={downloading} onclick={download}>Download</DropdownMenu.Item>
       <DropdownMenu.Item onclick={() => open('edit')}>Edit</DropdownMenu.Item>
       <DropdownMenu.Item onclick={() => open('replace')}>Replace file</DropdownMenu.Item>
       <DropdownMenu.Item onclick={() => open('move')}>Move to unit…</DropdownMenu.Item>

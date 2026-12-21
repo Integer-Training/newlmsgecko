@@ -47,12 +47,13 @@ describe('migration 0044_allocation_course_scope.sql — additive + idempotent',
     }
   });
 
-  it('is registered in the drizzle journal (last entry) and has a snapshot', () => {
+  it('is registered in the drizzle journal (at idx 44, after 0043) and has a snapshot', () => {
     const journal = JSON.parse(read('packages/db/src/migrations/meta/_journal.json')) as {
       entries: { idx: number; tag: string }[];
     };
-    const last = journal.entries[journal.entries.length - 1];
-    expect(last.tag).toBe('0044_allocation_course_scope');
+    // Later migrations (0045+) follow it, so assert its slot rather than "last entry".
+    const entry = journal.entries.find((e) => e.tag === '0044_allocation_course_scope');
+    expect(entry?.idx).toBe(44);
     expect(read('packages/db/src/migrations/meta/0044_snapshot.json')).toContain('tutor_allocation_course');
   });
 });

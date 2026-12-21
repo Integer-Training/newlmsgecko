@@ -17,6 +17,7 @@
   import EvidenceSheet from '../components/evidence/evidence-sheet.svelte';
   import ProgrammeTypeChip from '../components/shared/programme-type-chip.svelte';
   import ProgrammeName from '../components/shared/programme-name.svelte';
+  import FeedbackChip from '../components/shared/feedback-chip.svelte';
   import TutorCell from '../components/shared/tutor-cell.svelte';
   import RowMenu from '../components/shared/row-menu.svelte';
   import { fmtDate, fmtHoursMinutes } from '../components/shared/format';
@@ -24,7 +25,7 @@
   import ReviewDialog from '../components/otj/review-dialog.svelte';
 
   // Gecko Apprenticeships — the marking queue: evidence waiting for a decision, oldest first. A row opens the
-  // evidence sheet in review mode; after Accept / Refer the row leaves the queue and the count updates.
+  // evidence sheet in review mode; after Pass / Refer the row leaves the queue and the count updates.
 
   const PAGE_SIZE = 25;
 
@@ -231,7 +232,11 @@
                         {#if typeOf(row.programmeId)}<ProgrammeTypeChip type={typeOf(row.programmeId)!} />{/if}
                       </div>
                     </Table.Cell>
-                    <Table.Cell class="max-w-72 break-words whitespace-normal!">{row.title}</Table.Cell>
+                    <Table.Cell class="max-w-72 break-words whitespace-normal!">
+                      {row.title}
+                      {#if row.feedbackCount}<span class="mt-1 block"><FeedbackChip count={row.feedbackCount} /></span
+                        >{/if}
+                    </Table.Cell>
                     <Table.Cell class="hidden whitespace-nowrap lg:table-cell"
                       >{fmtHoursMinutes(row.minutes)}</Table.Cell
                     >

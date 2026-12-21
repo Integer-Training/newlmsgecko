@@ -174,7 +174,7 @@
 <Page.Root class="w-full">
   <Page.Header>
     <Page.HeaderContent>
-      <Page.Title>Summary</Page.Title>
+      <Page.Title>Learner progress</Page.Title>
       <Page.Subtitle>
         {$isOrgAdmin ? `Everything across ${$currentOrg.name}` : 'Your allocated apprentices'}
       </Page.Subtitle>

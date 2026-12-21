@@ -233,10 +233,10 @@ function enrich(
       const accepted = row.type === 'appr.evidence.accepted';
       const verb = marker
         ? accepted
-          ? `${marker} accepted your evidence`
+          ? `${marker} passed your evidence`
           : `${marker} referred your evidence back to you`
         : accepted
-          ? 'Evidence accepted'
+          ? 'Evidence passed'
           : 'Evidence referred back to you';
       const quals = row.entityId ? (appr.evidenceProgrammes?.get(row.entityId) ?? []) : [];
       const both = quals.length > 1 ? ` (counts towards ${quals.join(' and ')})` : '';
@@ -244,6 +244,23 @@ function enrich(
         ...base,
         subject: `${verb} — ${ev?.title ?? 'your apprenticeship evidence'}${both}`,
         link: evidenceLink(row, evidence, isStaff)
+      };
+    }
+    case 'appr.evidence.feedback': {
+      const ev = row.entityId ? evidence.get(row.entityId) : undefined;
+      const marker = apprActorName(ctx, row);
+      return {
+        ...base,
+        subject: `${marker ?? 'Your tutor'} added feedback to your evidence '${ev?.title ?? 'apprenticeship evidence'}'`,
+        link: evidenceLink(row, evidence, isStaff)
+      };
+    }
+    case 'appr.review.document': {
+      const review = row.entityId ? appr.reviews.get(row.entityId) : undefined;
+      return {
+        ...base,
+        subject: `${apprActorName(ctx, row) ?? 'Your tutor'} added a document to your progress review`,
+        link: portfolioTabLink(review?.enrolmentId, 'reviews', isStaff)
       };
     }
     case 'appr.otj.submitted': {

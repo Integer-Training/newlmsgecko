@@ -5,6 +5,7 @@
   import { Input } from '@cio/ui/base/input';
   import { Empty } from '@cio/ui/custom/empty';
   import CalendarPlusIcon from '@lucide/svelte/icons/calendar-plus';
+  import PaperclipIcon from '@lucide/svelte/icons/paperclip';
   import { isOrgTeamMember } from '$lib/utils/store/org';
   import { snackbar } from '$features/ui/snackbar/store';
   import { reviewsApi, type ReviewItem } from '../../api/reviews.svelte';
@@ -137,6 +138,7 @@
             <Table.Head>Signatures</Table.Head>
             <Table.Head>Next review</Table.Head>
             <Table.Head>Targets</Table.Head>
+            <Table.Head>Documents</Table.Head>
           </Table.Row>
         </Table.Header>
         <Table.Body>
@@ -169,6 +171,19 @@
               </Table.Cell>
               <Table.Cell class="whitespace-nowrap">{fmtDate(r.nextReviewDate)}</Table.Cell>
               <Table.Cell>{r.targets.length || '—'}</Table.Cell>
+              <Table.Cell class="whitespace-nowrap">
+                {#if r.files?.length}
+                  <span
+                    class="inline-flex items-center gap-1 text-xs"
+                    aria-label="{r.files.length} review {r.files.length === 1 ? 'document' : 'documents'}"
+                  >
+                    <PaperclipIcon size={14} aria-hidden="true" />
+                    {r.files.length}
+                  </span>
+                {:else}
+                  <span class="text-(--muted-foreground)">—</span>
+                {/if}
+              </Table.Cell>
             </Table.Row>
           {/each}
         </Table.Body>

@@ -172,11 +172,12 @@ export const baseNavConfig: NavItemConfig[] = [
     matchPattern: '^/org/[^/]+/apprenticeships(/.*)?$',
     nestedRoutes: [
       { path: 'learners', titleKey: 'Learners' },
-      { path: 'summary', titleKey: 'Overview' },
+      { path: 'summary', titleKey: 'Learner progress' },
       { path: 'to-mark', titleKey: 'To mark' },
       { path: 'iqa', titleKey: 'Quality (IQA)' },
       { path: 'task-plans', titleKey: 'Task plans' },
       { path: 'programmes', titleKey: 'Programmes' },
+      { path: 'tutors', titleKey: 'Tutors' },
       { path: 'settings', titleKey: 'Settings' }
     ]
   },

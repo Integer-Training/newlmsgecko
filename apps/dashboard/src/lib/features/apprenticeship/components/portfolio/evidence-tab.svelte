@@ -10,6 +10,7 @@
   import ProgrammeName from '../shared/programme-name.svelte';
   import { mapsToEntries } from '../../utils/maps-to';
   import EvidenceStatusChip from '../shared/evidence-status-chip.svelte';
+  import FeedbackChip from '../shared/feedback-chip.svelte';
   import { fmtDate, fmtMinutes } from '../shared/format';
 
   // Evidence tab: every piece for this learner with status / type filters; a row opens the evidence sheet. The list
@@ -51,7 +52,7 @@
         <Select.Content>
           <Select.Item value="all">All statuses</Select.Item>
           {#each APPR_EVIDENCE_STATUSES as s (s)}
-            <Select.Item value={s}>{APPR_EVIDENCE_STATUS_LABELS[s]}</Select.Item>
+            <Select.Item value={s}>{s === 'ACCEPTED' ? 'Passed' : APPR_EVIDENCE_STATUS_LABELS[s]}</Select.Item>
           {/each}
         </Select.Content>
       </Select.Root>
@@ -136,7 +137,12 @@
                   </span>
                 {:else}—{/if}
               </Table.Cell>
-              <Table.Cell><EvidenceStatusChip status={e.status} /></Table.Cell>
+              <Table.Cell>
+                <span class="flex flex-wrap items-center gap-1">
+                  <EvidenceStatusChip status={e.status} />
+                  <FeedbackChip count={e.feedbackCount} />
+                </span>
+              </Table.Cell>
               <Table.Cell class="text-right">{e.criteriaCount}</Table.Cell>
               <Table.Cell class="text-right">{e.fileCount}</Table.Cell>
               <Table.Cell>{e.includeOtj ? fmtMinutes(e.minutes) : '—'}</Table.Cell>

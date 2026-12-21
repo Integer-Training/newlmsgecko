@@ -3,7 +3,6 @@
   import { isOrgTeamMember } from '$lib/utils/store/org';
   import { onMount } from 'svelte';
   import { Button } from '@cio/ui/base/button';
-  import { Checkbox } from '@cio/ui/base/checkbox';
   import { Input } from '@cio/ui/base/input';
   import { Switch } from '@cio/ui/base/switch';
   import { Textarea } from '@cio/ui/base/textarea';
@@ -30,7 +29,7 @@
   import { fmtBytes } from '../shared/format';
 
   // Add / edit one piece of evidence. Files upload as soon as they are chosen (presign → PUT) and are attached on
-  // save. Staff can pick the starting status (Submitted / Accepted) when adding. Buttons disable while saving and the
+  // save. Staff can pick the starting status (Submitted / Passed) when adding. Buttons disable while saving and the
   // API's message is shown inline.
 
   interface Props {
@@ -87,7 +86,6 @@
   let files = $state<EvidenceFile[]>(ev?.files ? [...ev.files] : []);
   let status = $state<'SUBMITTED' | 'ACCEPTED'>('SUBMITTED');
   let note = $state('');
-  let auditNote = $state(false);
   let saving = $state(false);
   let uploading = $state(false);
   let error = $state<string | null>(null);
@@ -119,7 +117,9 @@
     if (extra.length > 0) criterionIds = [...criterionIds, ...extra];
   }
 
-  const canSave = $derived(!!title.trim() && !!typeKey && criterionIds.length > 0 && !saving && !uploading);
+  // Criteria are optional for everyone (the tutor maps them when marking); only saving straight to Passed needs one.
+  const needsCriteriaForPass = $derived(!initial && status === 'ACCEPTED' && criterionIds.length === 0);
+  const canSave = $derived(!!title.trim() && !!typeKey && !needsCriteriaForPass && !saving && !uploading);
 
   async function onFilesPicked(e: Event) {
     const input = e.currentTarget as HTMLInputElement;
@@ -147,9 +147,7 @@
     saving = true;
     error = null;
     const fileBody = files.map((f) => ({ key: f.key, name: f.name, size: f.size, type: f.type }));
-    const noteBody = note.trim()
-      ? { body: note.trim(), kind: auditNote ? ('AUDIT' as const) : ('GENERAL' as const) }
-      : undefined;
+    const noteBody = note.trim() ? { body: note.trim(), kind: 'GENERAL' as const } : undefined;
     const fields = {
       title: title.trim(),
       details: details.trim(),
@@ -266,7 +264,7 @@
         <button
           type="button"
           aria-pressed={typeKey === t.key}
-          class="rounded-full border px-2.5 py-1 text-xs transition-colors {typeKey === t.key
+          class="min-h-11 rounded-full border px-3 py-1 text-xs transition-colors {typeKey === t.key
             ? 'border-(--primary) bg-(--primary) text-(--primary-foreground)'
             : 'hover:bg-(--muted)'}"
           onclick={() => (typeKey = t.key)}
@@ -281,7 +279,8 @@
   </fieldset>
 
   <div class="space-y-1">
-    <p class="text-sm font-medium">Criteria <span class="text-red-500">*</span></p>
+    <p class="text-sm font-medium" id="ev-crit-label">Criteria (optional)</p>
+    <p class="text-xs text-(--muted-foreground)">Not sure? Leave blank — your tutor will map it.</p>
     <CriteriaPicker {tree} bind:selected={criterionIds} {metIds} idPrefix="form-crit" />
   </div>
 
@@ -319,7 +318,7 @@
             </span>
             <button
               type="button"
-              class="text-(--muted-foreground) hover:text-(--foreground)"
+              class="inline-flex size-11 items-center justify-center text-(--muted-foreground) hover:text-(--foreground)"
               aria-label="Remove {f.name}"
               onclick={() => removeFile(f.key)}
             >
@@ -336,15 +335,15 @@
     <div class="space-y-1">
       <label for="ev-status" class="text-sm font-medium">Status</label>
       <Select.Root type="single" bind:value={status}>
-        <Select.Trigger id="ev-status" class="ui:w-48"
-          >{status === 'ACCEPTED' ? 'Accepted' : 'Submitted'}</Select.Trigger
-        >
+        <Select.Trigger id="ev-status" class="ui:w-48">{status === 'ACCEPTED' ? 'Passed' : 'Submitted'}</Select.Trigger>
         <Select.Content>
           <Select.Item value="SUBMITTED">Submitted</Select.Item>
-          <Select.Item value="ACCEPTED">Accepted</Select.Item>
+          <Select.Item value="ACCEPTED">Passed</Select.Item>
         </Select.Content>
       </Select.Root>
-      <p class="text-xs text-(--muted-foreground)">Accepted evidence counts towards progress straight away.</p>
+      <p class="text-xs text-(--muted-foreground)">
+        Passed evidence counts towards progress straight away (at least one criterion is needed).
+      </p>
     </div>
   {/if}
 
@@ -352,10 +351,6 @@
     <label for="ev-note" class="text-sm font-medium">Note (optional)</label>
     <Textarea id="ev-note" class="min-h-[64px]!" bind:value={note} maxlength={APPR_NOTE_MAX} />
     <CharCount value={note} max={APPR_NOTE_MAX} />
-    <label class="flex items-center gap-2 text-sm">
-      <Checkbox bind:checked={auditNote} />
-      Audit note
-    </label>
   </div>
 
   {#if error}
@@ -372,6 +367,8 @@
     <Button type="submit" loading={saving} disabled={!canSave}>{initial ? 'Save changes' : 'Add evidence'}</Button>
   </div>
   {#if !canSave && !saving}
-    <p class="text-right text-xs text-(--muted-foreground)">A title, a type and at least one criterion are required.</p>
+    <p class="text-right text-xs text-(--muted-foreground)">
+      {needsCriteriaForPass ? 'Select at least one criterion to save as Passed.' : 'A title and a type are required.'}
+    </p>
   {/if}
 </form>

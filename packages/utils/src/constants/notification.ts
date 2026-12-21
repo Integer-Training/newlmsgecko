@@ -20,6 +20,9 @@ export const NOTIFICATION_TYPES = [
   'appr.evidence.submitted',
   'appr.evidence.accepted',
   'appr.evidence.referred',
+  // Round 3: feedback document added after the decision (-> apprentice); document added to a progress review (-> apprentice).
+  'appr.evidence.feedback',
+  'appr.review.document',
   // Round 2: task assigned (-> apprentice), task overdue (-> apprentice + allocated tutors), review ready to sign
   // (-> apprentice), review coming due (-> allocated tutors).
   'appr.task.assigned',
@@ -66,6 +69,8 @@ export const NOTIFICATION_TYPE_CATEGORY: Record<NotificationType, NotificationCa
   'appr.evidence.submitted': 'coursework',
   'appr.evidence.accepted': 'coursework',
   'appr.evidence.referred': 'coursework',
+  'appr.evidence.feedback': 'coursework',
+  'appr.review.document': 'coursework',
   'appr.task.assigned': 'coursework',
   'appr.task.overdue': 'coursework',
   'appr.review.sign': 'coursework',

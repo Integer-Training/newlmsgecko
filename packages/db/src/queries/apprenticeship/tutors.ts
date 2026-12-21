@@ -219,3 +219,98 @@ export async function listEnrolmentIdsReachableByTutor(
     );
   return new Set(rows.map((r) => r.id));
 }
+
+// ── Apprenticeships › Tutors tab (admin) ──
+
+export interface ApprTutorSummary {
+  id: string;
+  name: string;
+  email: string | null;
+  programmes: { id: string; name: string }[];
+  learnerCount: number;
+}
+
+/**
+ * Every TUTOR of the org with their apprenticeship programmes and the number of ACTIVE (not withdrawn, not achieved)
+ * enrolments where they are the NAMED tutor (whole-learner allocation). One statement.
+ */
+export async function listTutorsWithApprenticeships(organizationId: string): Promise<ApprTutorSummary[]> {
+  const rows = (await db.execute(sql`
+    select p.id::text as id,
+      coalesce(nullif(u.name, ''), nullif(p.fullname, ''), p.email, '') as name,
+      p.email as email,
+      coalesce((select json_agg(json_build_object('id', g.id, 'name', g.title) order by g.title)
+        from appr_programme_tutor apt join appr_programme g on g.id = apt.programme_id
+        where apt.tutor_id = p.id and apt.organization_id = ${organizationId}::uuid), '[]'::json) as programmes,
+      (select count(*)::int from appr_enrolment e
+        where e.organization_id = ${organizationId}::uuid and e.withdrawn_at is null and e.achieved_at is null
+          and exists (select 1 from tutor_allocation ta where ta.organization_id = e.organization_id
+            and ta.tutor_id = p.id and ta.learner_id = e.learner_id and ta.scoped = false)) as "learnerCount"
+    from organizationmember om
+    join profile p on p.id = om.profile_id
+    left join "user" u on u.id = p.id
+    where om.organization_id = ${organizationId}::uuid and om.role_id = ${ROLE_TUTOR_ID}
+    order by 2`)) as unknown as ApprTutorSummary[];
+  return rows;
+}
+
+export interface ApprAssignableEnrolment {
+  enrolmentId: string;
+  learnerId: string;
+  learnerName: string;
+  programmeId: string;
+  programmeTitle: string;
+  hasNamedTutor: boolean;
+}
+
+/** Active enrolments on these programmes (org-scoped) with whether the learner already has a named tutor. */
+export async function listAssignableEnrolments(
+  organizationId: string,
+  programmeIds: string[]
+): Promise<ApprAssignableEnrolment[]> {
+  if (programmeIds.length === 0) return [];
+  const e = schema.apprEnrolment;
+  const rows = await db
+    .select({
+      enrolmentId: e.id,
+      learnerId: e.learnerId,
+      learnerName: sql<string>`coalesce(nullif((select u.name from "user" u where u.id = ${e.learnerId}), ''), ${schema.profile.fullname}, ${schema.profile.email}, '')`,
+      programmeId: e.programmeId,
+      programmeTitle: schema.apprProgramme.title,
+      hasNamedTutor: sql<boolean>`exists (select 1 from tutor_allocation ta where ta.organization_id = ${e.organizationId}
+        and ta.learner_id = ${e.learnerId} and ta.scoped = false)`
+    })
+    .from(e)
+    .innerJoin(schema.profile, eq(schema.profile.id, e.learnerId))
+    .innerJoin(schema.apprProgramme, eq(schema.apprProgramme.id, e.programmeId))
+    .where(
+      and(
+        eq(e.organizationId, organizationId),
+        inArray(e.programmeId, programmeIds),
+        sql`${e.withdrawnAt} is null and ${e.achievedAt} is null`
+      )
+    )
+    .orderBy(asc(schema.profile.fullname));
+  return rows;
+}
+
+/**
+ * Set a programme's tutors to exactly `tutorIds` (already validated as org TUTORs). Mirror of setProgrammesForTutor
+ * from the programme's side; the unique (programme, tutor) makes a race harmless.
+ */
+export async function setTutorsForProgramme(
+  organizationId: string,
+  programmeId: string,
+  tutorIds: string[],
+  createdBy: string,
+  tx: DbOrTxClient
+) {
+  const del = and(eq(pt.organizationId, organizationId), eq(pt.programmeId, programmeId));
+  await tx.delete(pt).where(tutorIds.length ? and(del, notInArray(pt.tutorId, tutorIds)) : del);
+  if (tutorIds.length) {
+    await tx
+      .insert(pt)
+      .values(tutorIds.map((tutorId) => ({ organizationId, programmeId, tutorId, createdBy })))
+      .onConflictDoNothing({ target: [pt.programmeId, pt.tutorId] });
+  }
+}

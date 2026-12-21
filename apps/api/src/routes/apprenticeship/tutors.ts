@@ -1,4 +1,7 @@
 import {
+  ZAssignableQuery,
+  ZProgrammeIdParam,
+  ZProgrammeTutorsPut,
   ZEnrolmentIdParam,
   ZEnrolmentTutorAdd,
   ZEnrolmentTutorParam,
@@ -8,7 +11,11 @@ import {
 import {
   addNamedTutor,
   getEnrolmentTutors,
+  getProgrammeTutors,
   getTutorProgrammes,
+  listApprTutors,
+  listAssignableLearners,
+  setProgrammeTutors,
   removeNamedTutor,
   setTutorProgrammes
 } from '@api/services/apprenticeship/tutors';
@@ -25,6 +32,48 @@ import { zValidator } from '@hono/zod-validator';
 const requireApprMember = requireRole('ADMIN', 'TUTOR', 'LEARNER');
 
 export const tutorsRouter = new Hono()
+  .get('/tutors', requireAdmin, async (c) => {
+    try {
+      const data = await listApprTutors(c.get('actor') as Actor);
+      return c.json({ success: true, data }, 200);
+    } catch (error) {
+      return handleError(c, error, 'Failed to load tutors');
+    }
+  })
+  .get('/tutors/assignable-learners', requireAdmin, zValidator('query', ZAssignableQuery), async (c) => {
+    try {
+      const data = await listAssignableLearners(c.get('actor') as Actor, c.req.valid('query').programmeIds);
+      return c.json({ success: true, data }, 200);
+    } catch (error) {
+      return handleError(c, error, 'Failed to load learners');
+    }
+  })
+  .get('/programmes/:id/tutors', requireAdmin, zValidator('param', ZProgrammeIdParam), async (c) => {
+    try {
+      const data = await getProgrammeTutors(c.get('actor') as Actor, c.req.valid('param').id);
+      return c.json({ success: true, data }, 200);
+    } catch (error) {
+      return handleError(c, error, 'Failed to load programme tutors');
+    }
+  })
+  .put(
+    '/programmes/:id/tutors',
+    requireAdmin,
+    zValidator('param', ZProgrammeIdParam),
+    zValidator('json', ZProgrammeTutorsPut),
+    async (c) => {
+      try {
+        const data = await setProgrammeTutors(
+          c.get('actor') as Actor,
+          c.req.valid('param').id,
+          c.req.valid('json').tutorIds
+        );
+        return c.json({ success: true, data }, 200);
+      } catch (error) {
+        return handleError(c, error, 'Failed to save programme tutors');
+      }
+    }
+  )
   .get('/tutors/:tutorId/programmes', requireAdmin, zValidator('param', ZTutorIdParam), async (c) => {
     try {
       const data = await getTutorProgrammes(c.get('actor') as Actor, c.req.valid('param').tutorId);

@@ -18,6 +18,7 @@
   import ResourcesSection from '$features/apprenticeship/components/resources/staff/resources-section.svelte';
   import ResourcesHost from '$features/apprenticeship/components/resources/staff/resources-host.svelte';
   import GatewayChecklist from '$features/apprenticeship/components/programme/gateway-checklist.svelte';
+  import ProgrammeTutorsCard from '$features/apprenticeship/components/programme/programme-tutors-card.svelte';
 
   // Programme setup: details + units -> criteria editor + CSV import. One programme = one course (qualification);
   // older programmes holding several qualifications still list each one so nothing is hidden.
@@ -87,6 +88,9 @@
           <ProgrammeHeader programme={tree} />
           {#key tree.id}
             <PairingCard programme={tree} />
+          {/key}
+          {#key tree.id}
+            <ProgrammeTutorsCard programmeId={tree.id} />
           {/key}
           <GatewayChecklist programmeId={tree.id} />
           <ResourcesSection unitId={null} variant="general" />

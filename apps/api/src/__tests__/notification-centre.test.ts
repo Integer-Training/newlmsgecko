@@ -177,9 +177,9 @@ describe('getNotificationCentre — self-scoped + enriched', () => {
       ] as never);
       vi.mocked(getProfileNamesByIds).mockResolvedValue([{ id: 'marker-1', name: 'Tina Tutor' }] as never);
       const res = await getNotificationCentre(learner);
-      expect(res.items[0].subject).toBe('Tina Tutor accepted your evidence — Case study');
+      expect(res.items[0].subject).toBe('Tina Tutor passed your evidence — Case study');
       expect(res.items[1].subject).toBe('Tina Tutor referred your evidence back to you — Case study');
-      expect(res.items[2].subject).toBe('Evidence accepted — Case study');
+      expect(res.items[2].subject).toBe('Evidence passed — Case study');
       expect(res.items[0].link).toBe('/lms/apprenticeship/enr-1?evidence=ev-1');
     });
 
@@ -187,10 +187,24 @@ describe('getNotificationCentre — self-scoped + enriched', () => {
       mList.mockResolvedValue([evRow('appr.evidence.accepted'), evRow('appr.evidence.referred')] as never);
       const res = await getNotificationCentre(learner);
       expect(res.items[0]).toMatchObject({
-        subject: 'Evidence accepted — Case study',
+        subject: 'Evidence passed — Case study',
         link: '/lms/apprenticeship/enr-1?evidence=ev-1'
       });
       expect(res.items[1].subject).toBe('Evidence referred back to you — Case study');
+    });
+
+    it('apprentice: feedback added → names the tutor and the evidence, links to it', async () => {
+      mList.mockResolvedValue([
+        { ...evRow('appr.evidence.feedback'), actorId: 'marker-1' },
+        evRow('appr.evidence.feedback')
+      ] as never);
+      vi.mocked(getProfileNamesByIds).mockResolvedValue([{ id: 'marker-1', name: 'Tina Tutor' }] as never);
+      const res = await getNotificationCentre(learner);
+      expect(res.items[0]).toMatchObject({
+        subject: "Tina Tutor added feedback to your evidence 'Case study'",
+        link: '/lms/apprenticeship/enr-1?evidence=ev-1'
+      });
+      expect(res.items[1].subject).toBe("Your tutor added feedback to your evidence 'Case study'");
     });
 
     it('evidence that no longer exists falls back to the apprenticeship home of that shell', async () => {
@@ -231,6 +245,15 @@ describe('Gecko Apprenticeships tasks + reviews alerts → the right tab, in the
     });
     expect(res.items[2]).toMatchObject({
       subject: 'Your progress review is ready to sign',
+      link: '/lms/apprenticeship/enr-1?tab=reviews'
+    });
+  });
+
+  it('apprentice: review document added → their reviews tab', async () => {
+    mList.mockResolvedValue([reviewRow('appr.review.document')] as never);
+    const res = await getNotificationCentre(learner);
+    expect(res.items[0]).toMatchObject({
+      subject: 'Your tutor added a document to your progress review',
       link: '/lms/apprenticeship/enr-1?tab=reviews'
     });
   });

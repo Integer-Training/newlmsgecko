@@ -17,6 +17,7 @@
   import { reviewsApi, type ReviewItem, type ReviewSnapshot, type ReviewUpdateBody } from '../../api/reviews.svelte';
   import type { PortfolioStore } from '../../stores/portfolio.svelte';
   import ReviewSnapshotView from './review-snapshot.svelte';
+  import ReviewFiles from './review-files.svelte';
   import ReviewStatusChip from '../shared/review-status-chip.svelte';
   import { fmtDate } from '../shared/format';
 
@@ -259,6 +260,8 @@
         {#if snapshot}
           <ReviewSnapshotView {snapshot} captured={status === 'COMPLETE' && !!review.snapshot} />
         {/if}
+
+        <ReviewFiles {review} {isStaff} onchange={(r) => store.applyReview(r)} onreload={() => store.refresh()} />
 
         <!-- Fields -->
         <div class="space-y-4">
