@@ -171,7 +171,7 @@ const evidenceFields = {
   typeKey: trimmed(100),
   minutes: z.number().int().min(0).max(100000),
   includeOtj: z.boolean(),
-  criterionIds: z.array(z.uuid()).min(1).max(500),
+  criterionIds: z.array(z.uuid()).max(500),
   files: z.array(ZEvidenceFile).max(20)
 };
 
@@ -179,6 +179,7 @@ export const ZEvidenceCreate = z.object({
   ...evidenceFields,
   details: evidenceFields.details.default(''),
   files: evidenceFields.files.default([]),
+  criterionIds: evidenceFields.criterionIds.default([]),
   includeOtj: evidenceFields.includeOtj.default(false),
   minutes: evidenceFields.minutes.default(0),
   /** Staff only; a learner's evidence is always SUBMITTED. */
@@ -215,9 +216,14 @@ export type EvidenceUpdateInput = z.infer<typeof ZEvidenceUpdate>;
 export const ZEvidenceReview = z.object({
   decision: z.enum(['ACCEPT', 'REFER']),
   criterionIds: z.array(z.uuid()).max(500).default([]),
-  note: ZEvidenceNoteInput.optional()
+  note: ZEvidenceNoteInput.optional(),
+  /** Reviewer feedback files. Undefined = keep the existing ones. */
+  feedbackFiles: z.array(ZEvidenceFile).max(5).optional()
 });
 export type EvidenceReviewInput = z.infer<typeof ZEvidenceReview>;
+
+export const ZEvidenceFeedbackFiles = z.object({ files: z.array(ZEvidenceFile).max(5) });
+export type EvidenceFeedbackFilesInput = z.infer<typeof ZEvidenceFeedbackFiles>;
 
 export const ZEvidenceNoteCreate = ZEvidenceNoteInput;
 export type EvidenceNoteCreateInput = z.infer<typeof ZEvidenceNoteCreate>;
@@ -231,6 +237,8 @@ export const ZEvidencePresign = z.object({
   enrolmentId: z.uuid(),
   /** Omit for new evidence (the server issues the id); pass the existing id when adding files to it. */
   evidenceId: z.uuid().optional(),
+  /** EVIDENCE = learner/staff evidence files; FEEDBACK = reviewer feedback files (key under .../feedback/). */
+  purpose: z.enum(['EVIDENCE', 'FEEDBACK']).default('EVIDENCE'),
   files: z
     .array(
       z.object({

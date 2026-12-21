@@ -135,6 +135,38 @@ export function generateApprenticeshipEvidenceFileKey(
   return `${apprenticeshipEvidenceKeyPrefix(programmeId, learnerId, evidenceId)}${generateFileKey(fileName)}`;
 }
 
+/** Prefix for reviewer feedback files on an evidence: `apprenticeship/{programmeId}/{learnerId}/{evidenceId}/feedback/`. */
+export function apprenticeshipEvidenceFeedbackKeyPrefix(
+  programmeId: string,
+  learnerId: string,
+  evidenceId: string
+): string {
+  return `${apprenticeshipEvidenceKeyPrefix(programmeId, learnerId, evidenceId)}feedback/`;
+}
+
+export function generateApprenticeshipEvidenceFeedbackFileKey(
+  programmeId: string,
+  learnerId: string,
+  evidenceId: string,
+  fileName: string
+): string {
+  return `${apprenticeshipEvidenceFeedbackKeyPrefix(programmeId, learnerId, evidenceId)}${generateFileKey(fileName)}`;
+}
+
+/** Prefix for one progress review's files: `apprenticeship/{programmeId}/{learnerId}/reviews/{reviewId}/`. */
+export function apprenticeshipReviewKeyPrefix(programmeId: string, learnerId: string, reviewId: string): string {
+  return `apprenticeship/${programmeId}/${learnerId}/reviews/${reviewId}/`;
+}
+
+export function generateApprenticeshipReviewFileKey(
+  programmeId: string,
+  learnerId: string,
+  reviewId: string,
+  fileName: string
+): string {
+  return `${apprenticeshipReviewKeyPrefix(programmeId, learnerId, reviewId)}${generateFileKey(fileName)}`;
+}
+
 /**
  * Object-key prefix for the brief files of one apprenticeship task plan: `apprenticeship/plans/{planId}/...`. Plan and
  * plan-item files live here; tasks copied from a plan keep referencing the same keys (the clean-up job never removes

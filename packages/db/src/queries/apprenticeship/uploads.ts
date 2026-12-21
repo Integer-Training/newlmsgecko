@@ -95,7 +95,7 @@ export async function deleteUploadRows(ids: string[], client: DbOrTxClient = db)
 }
 
 /**
- * Which of these keys are still listed on a live evidence / task / task plan / plan item. The clean-up job never
+ * Which of these keys are still listed on a live evidence (incl. feedback files) / review / task / task plan / plan item. The clean-up job never
  * deletes these, whatever the tracking row says (belt and braces for shared plan files and rows missed by tracking).
  */
 export async function listReferencedUploadKeys(keys: string[], client: DbOrTxClient = db): Promise<Set<string>> {
@@ -105,9 +105,18 @@ export async function listReferencedUploadKeys(keys: string[], client: DbOrTxCli
     keys.map((k) => sql`${k}`),
     sql`, `
   );
-  for (const table of ['appr_evidence', 'appr_task', 'appr_task_plan', 'appr_task_plan_item']) {
+  // (table, jsonb array column) pairs whose elements carry a file `key`.
+  const fileArrayColumns: [string, string][] = [
+    ['appr_evidence', 'files'],
+    ['appr_evidence', 'feedback_files'],
+    ['appr_review', 'files'],
+    ['appr_task', 'files'],
+    ['appr_task_plan', 'files'],
+    ['appr_task_plan_item', 'files']
+  ];
+  for (const [table, column] of fileArrayColumns) {
     const rows = (await client.execute(
-      sql`select distinct f->>'key' as key from ${sql.raw(table)} t, jsonb_array_elements(t.files) f where f->>'key' in (${list})`
+      sql`select distinct f->>'key' as key from ${sql.raw(table)} t, jsonb_array_elements(t.${sql.raw(column)}) f where f->>'key' in (${list})`
     )) as unknown as { key: string }[];
     for (const r of rows) out.add(r.key);
   }

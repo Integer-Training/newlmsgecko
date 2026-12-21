@@ -1,5 +1,6 @@
 import * as z from 'zod';
-import { APPR_REVIEW_TARGETS_MAX, APPR_REVIEW_TEXT_MAX } from '../../constants/apprenticeship';
+import { APPR_REVIEW_TARGETS_MAX, APPR_REVIEW_TEXT_MAX, APPR_UPLOAD_MAX_BYTES } from '../../constants/apprenticeship';
+import { ZEvidenceFile } from './enrolment';
 import { boundedText } from './text';
 import { toDayNumber } from '../../functions/apprenticeship-progress';
 
@@ -44,3 +45,27 @@ export type ReviewUpdateInput = z.infer<typeof ZReviewUpdate>;
 export const APPR_REVIEW_SIGN_ROLES = ['TUTOR', 'LEARNER', 'EMPLOYER'] as const;
 export const ZReviewSign = z.object({ role: z.enum(APPR_REVIEW_SIGN_ROLES), name: trimmed(200) });
 export type ReviewSignInput = z.infer<typeof ZReviewSign>;
+
+export const ZReviewPresign = z.object({
+  files: z
+    .array(
+      z.object({
+        name: trimmed(255),
+        size: z.number().int().min(0).max(APPR_UPLOAD_MAX_BYTES).optional(),
+        type: trimmed(150)
+      })
+    )
+    .min(1)
+    .max(10)
+});
+export type ReviewPresignInput = z.infer<typeof ZReviewPresign>;
+
+export const ZReviewFiles = z.object({
+  files: z.array(ZEvidenceFile).max(10),
+  /** Optimistic concurrency: the updatedAt the editor loaded. A mismatch is a 409. */
+  expectedUpdatedAt: z.string().max(64).optional()
+});
+export type ReviewFilesInput = z.infer<typeof ZReviewFiles>;
+
+export const ZReviewDownload = z.object({ keys: z.array(z.string().min(1).max(600)).min(1).max(10) });
+export type ReviewDownloadInput = z.infer<typeof ZReviewDownload>;

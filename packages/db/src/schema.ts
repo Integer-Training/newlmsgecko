@@ -4840,6 +4840,11 @@ export const apprEvidence = pgTable(
       .default([])
       .$type<{ key: string; name: string; size?: number; type?: string; uploadedBy?: string; uploadedAt?: string }[]>()
       .notNull(),
+    // Reviewer feedback files (marked-up work etc.). Same shape as files.
+    feedbackFiles: jsonb('feedback_files')
+      .default([])
+      .$type<{ key: string; name: string; size?: number; type?: string; uploadedBy?: string; uploadedAt?: string }[]>()
+      .notNull(),
     createdBy: uuid('created_by'),
     createdAt: timestamp('created_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true, mode: 'string' }).defaultNow().notNull(),
@@ -5192,6 +5197,7 @@ export const apprReview = pgTable(
     snapshot: jsonb().$type<Record<string, unknown>>(),
     progressSummary: text('progress_summary'),
     targets: jsonb().default([]).$type<{ text: string; due?: string | null }[]>().notNull(),
+    files: jsonb().default([]).$type<ApprFile[]>().notNull(),
     tutorComment: text('tutor_comment'),
     learnerComment: text('learner_comment'),
     employerComment: text('employer_comment'),
