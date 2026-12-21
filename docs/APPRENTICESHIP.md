@@ -456,3 +456,41 @@ Pearl's generic fixes were applied to the apprenticeship module as separate comm
 `addNamedTutor` widens any pre-existing course-scoped link; Manage courses never scopes or removes a named tutor, and a one-course switch is blocked
 for apprentices. A tutor scoped to a single regular course gets **no** apprenticeship access or `appr.*` alerts.
 See `ACCESS.md` §8.2a.
+
+## 2026-12-21 — Round 3
+
+Branch `feat/appr-round3` (from `5895e784`). One additive migration (**0045**); no status values changed.
+
+- **Optional learner criteria.** A learner may submit evidence with no criteria (`criterionIds` max 500, no min).
+  Staff still need **at least one** criterion to **Pass** (ACCEPTED); Refer needs none. Learner form label is
+  "Criteria (optional)".
+- **Tutor feedback documents.** Staff can attach up to 5 files when marking (review panel: files → criteria →
+  "Your feedback" card → Refer/Pass; buttons disabled while uploading) and add/replace them after the decision.
+  - `POST /evidence/presign` with `purpose=FEEDBACK` (staff only; keys `…/{evidenceId}/feedback/{file}`).
+  - `PUT /evidence/:id/feedback-files` (after a decision; writes an audit note). Review `feedbackFiles` undefined = keep.
+  - Download via the existing `/evidence/download` (signs files ∪ feedback files). Learner files are never stored under `/feedback/`.
+  - Evidence detail returns `feedbackFiles`; list rows return `feedbackCount` (feedback chip). Resubmitting keeps earlier feedback.
+  - Learner sees a **Tutor feedback** card at the top of the evidence sheet.
+- **Wording.** Accept is now **Pass** / "Passed" in labels, chips and notification text only; `ACCEPTED` / `REFERRED` unchanged.
+- **History & comments.** The evidence notes list is one "History & comments"; the review box says "Feedback to the
+  learner"; the Audit-note checkbox is removed.
+- **Progress-review documents.** Up to 10 files per review, visible to and downloadable by the apprentice.
+  - `POST /reviews/:id/presign` (keys `…/{learnerId}/reviews/{reviewId}/{file}`), `PUT /reviews/:id/files`
+    (any status except CANCELLED; bypasses the `updateReview` locks), `POST /reviews/:id/download`.
+  - Learner review payload is a whitelist (no staff-only fields). Removed uploads cannot be re-attached; a review draft is kept on upload.
+- **Tutors.** Admin **Apprenticeships › Tutors** tab with a 3-step **Add tutor** flow (details → programmes → learners;
+  email off shows the login), a **Tutors card** in programme setup, and the enrol wizard filters to programme tutors
+  with "+ Add tutor". API: `GET /apprenticeship/tutors`, `GET|PUT /programmes/:id/tutors`, `GET /tutors/assignable-learners`.
+  The org Tutors page stays.
+- **Portfolio tabs.** Progress (overview + units accordion + criteria map/achieved) · Evidence · Tasks · Resources ·
+  OTJ · Reviews · More (Gateway, Onboarding). Old `?tab=` links redirect. Dead `add-learner-dialog` and
+  `pages/my-apprenticeship.svelte` deleted. "Summary" is renamed **Learner progress**.
+- **Resources.** Staff resource row menu has **Download** (staff only).
+- **Notifications.** New `appr.evidence.feedback` (feedback added after a decision) and `appr.review.document`
+  (review document added); staff-facing privacy gate unchanged.
+- **Migration 0045** (additive): `appr_evidence.feedback_files jsonb '[]'`, `appr_review.files jsonb '[]'`.
+  `listReferencedUploadKeys` now covers both, so upload clean-up never deletes live documents.
+- **Sweep fixes.** IQA feedback page crash; withdrawn learners get a read-only UI plus API guards on IQA, onboarding
+  and evidence-note writes; gateway EPA permission; To-mark type filter is server-side; learner "Add evidence" and
+  empty-criteria handling; load/error states; confirm dialogs on destructive actions; IQA stays admin/IQA + assessing
+  tutor (learner-403 regression tests added).

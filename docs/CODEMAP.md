@@ -295,3 +295,7 @@ semantics) and `_support/learner-courses-fake.ts` (stateful membership + link + 
 | `packages/db/src/scripts/db-setup.ts`, `docker-compose.deploy.yaml` `migrate` service | one-shot migrations before api/jobs/dashboard start |
 
 Tests: `apprenticeship-text-limits`, `apprenticeship-notifications`, `notification-centre` (api); `call`, `upload`, `table-layout` (dashboard).
+
+## 14. Apprenticeship round 3 (2026-12-21) — new files
+
+Under `apps/dashboard/src/lib/features/apprenticeship/`: `components/evidence/{feedback-upload,feedback-files}.svelte` (tutor feedback documents), `components/reviews/review-files.svelte` (progress-review documents), `components/shared/confirm-dialog.svelte`, `components/portfolio/progress-tab.svelte`, `pages/tutors.svelte` (Tutors tab), `components/tutors/add-tutor-flow.svelte`, `components/programme/programme-tutors-card.svelte`. Migration `packages/db/src/migrations/0045_appr_feedback_review_files.sql`. See `APPRENTICESHIP.md` § 2026-12-21.
