@@ -29,8 +29,12 @@
 
   const PAGE_SIZE = 25;
 
-  let programmeId = $state('');
-  let typeFilter = $state<'' | 'DIPLOMA' | 'STANDARD'>('');
+  // ?programmeId= / ?type= (Summary tile links) open the queue already filtered.
+  const q0 = appPage.url.searchParams;
+  let programmeId = $state(q0.get('programmeId') ?? '');
+  let typeFilter = $state<'' | 'DIPLOMA' | 'STANDARD'>(
+    q0.get('type') === 'DIPLOMA' || q0.get('type') === 'STANDARD' ? (q0.get('type') as 'DIPLOMA' | 'STANDARD') : ''
+  );
   let page = $state(1);
   let data = $state<ToMarkPage | null>(null);
   let error = $state<string | null>(null);
@@ -55,17 +59,25 @@
   const base = $derived(apprenticeshipsBase(appPage.url.pathname, $currentOrg.siteName));
   const totalPages = $derived(data ? Math.max(1, Math.ceil(data.total / data.pageSize)) : 1);
 
+  // Tab counts: both totals up front (unfiltered counts via a 1-row page).
+  let evidenceCount = $state<number | null>(null);
+  let otjCount = $state<number | null>(null);
+
   onMount(() => {
     enrolmentsApi.loadOptions($isOrgAdmin === true);
+    void otjApi.queuePage(1, 1, 'SUBMITTED').then((res) => {
+      if (res.ok) otjCount = res.data.total;
+    });
   });
 
   $effect(() => {
     const pid = programmeId;
+    const ty = typeFilter;
     const p = page;
     reload;
     const id = ++reqId;
     untrack(() => (loading = data === null));
-    evidenceApi.toMark(p, PAGE_SIZE, pid || undefined).then((res) => {
+    evidenceApi.toMark(p, PAGE_SIZE, pid || undefined, ty || undefined).then((res) => {
       if (id !== reqId) return;
       loading = false;
       if (res.ok) {
@@ -75,6 +87,7 @@
           return;
         }
         data = res.data;
+        if (!pid && !ty) evidenceCount = res.data.total;
         error = null;
       } else {
         error = res.error;
@@ -100,6 +113,7 @@
       }
       otjRows = res.data.items;
       otjTotal = res.data.total;
+      otjCount = res.data.total;
       otjError = null;
     } else {
       otjError = res.error;
@@ -127,7 +141,12 @@
   }
 
   const typeOf = (pid: string) => enrolmentsApi.programmes.find((p) => p.id === pid)?.type;
-  const visibleItems = $derived((data?.items ?? []).filter((r) => !typeFilter || typeOf(r.programmeId) === typeFilter));
+  const visibleItems = $derived(data?.items ?? []);
+
+  function setType(v: typeof typeFilter) {
+    typeFilter = v;
+    page = 1;
+  }
 
   function setProgramme(v: string) {
     programmeId = v;
@@ -175,14 +194,14 @@
           aria-selected={queueTab === 'evidence'}
           variant={queueTab === 'evidence' ? 'default' : 'outline'}
           size="sm"
-          onclick={() => (queueTab = 'evidence')}>Evidence</Button
+          onclick={() => (queueTab = 'evidence')}>Evidence{evidenceCount !== null ? ` (${evidenceCount})` : ''}</Button
         >
         <Button
           role="tab"
           aria-selected={queueTab === 'otj'}
           variant={queueTab === 'otj' ? 'default' : 'outline'}
           size="sm"
-          onclick={() => (queueTab = 'otj')}>OTJ logs</Button
+          onclick={() => (queueTab = 'otj')}>OTJ logs{otjCount !== null ? ` (${otjCount})` : ''}</Button
         >
       </div>
 
@@ -199,6 +218,12 @@
         {:else if otjRows.length === 0}
           <Empty title="No off-the-job logs to validate" description="There are no logs waiting for validation." />
         {:else}
+          {#if otjError}
+            <p role="alert" class="mb-2 rounded-md border border-rose-200 p-2 text-sm text-rose-600">
+              {otjError}
+              <Button variant="link" size="sm" onclick={loadOtj}>Try again</Button>
+            </p>
+          {/if}
           <p class="mb-2 text-sm text-(--muted-foreground)" aria-live="polite">
             {otjTotal} log{otjTotal === 1 ? '' : 's'} waiting for validation
           </p>
@@ -292,7 +317,7 @@
                   size="sm"
                   variant={typeFilter === v ? 'default' : 'outline'}
                   aria-pressed={typeFilter === v}
-                  onclick={() => (typeFilter = v as typeof typeFilter)}>{l}</Button
+                  onclick={() => setType(v as typeof typeFilter)}>{l}</Button
                 >
               {/each}
             </div>
@@ -325,6 +350,12 @@
         {:else if !data || visibleItems.length === 0}
           <Empty title="All caught up" description="There is no evidence waiting to be marked." />
         {:else}
+          {#if error}
+            <p role="alert" class="mb-2 rounded-md border border-rose-200 p-2 text-sm text-rose-600">
+              {error}
+              <Button variant="link" size="sm" onclick={() => (reload += 1)}>Try again</Button>
+            </p>
+          {/if}
           <div class="overflow-x-auto rounded-lg border">
             <Table.Root>
               <Table.Header>

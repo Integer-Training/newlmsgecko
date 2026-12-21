@@ -106,6 +106,7 @@
     />
     <LogTable
       rows={view.rows}
+      {programmeByEnrolment}
       pendingMinutes={view.summary.pendingMinutes}
       onAdd={add}
       readOnly={store.readOnly}

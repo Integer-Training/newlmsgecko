@@ -243,6 +243,9 @@ export async function getApprTask(taskId: string, client: DbOrTxClient = db) {
   return row ?? null;
 }
 
+/** Hard cap on one enrolment's task list. */
+export const APPR_TASK_LIST_CAP = 500;
+
 export async function listTasksForEnrolment(enrolmentId: string, client: DbOrTxClient = db) {
   return client
     .select({ ...getTableColumns(t), planTitle: plan.title })

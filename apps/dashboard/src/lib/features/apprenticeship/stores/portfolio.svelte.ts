@@ -71,6 +71,7 @@ export class PortfolioStore {
   evidence = $state.raw<EvidenceListItem[]>([]);
   tasks = $state<TaskItem[]>([]);
   reviews = $state<ReviewItem[]>([]);
+  evidenceError = $state<string | null>(null);
   tasksError = $state<string | null>(null);
   reviewsError = $state<string | null>(null);
   glhLogs = $state<GlhLog[]>([]);
@@ -343,7 +344,9 @@ export class PortfolioStore {
         if (this.sheet.open) void this.#ensurePickerPair();
       }
     }
+    if (e && current('evidence', seq.evidence) && !e.ok) this.evidenceError = e.error;
     if (e && current('evidence', seq.evidence) && e.ok) {
+      this.evidenceError = null;
       // The API returns the whole pair's evidence for a linked enrolment (rows carry homeEnrolmentId): no client merge.
       this.evidence = e.data
         .map((x) => ({ ...x, qualEnrolmentId: x.homeEnrolmentId ?? id }))

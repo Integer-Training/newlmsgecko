@@ -329,9 +329,13 @@ class EvidenceApi {
     return call(() => classroomio.apprenticeship.evidence[':id'].notes.$post({ param: { id }, json: body }));
   }
 
-  toMark(page: number, pageSize: number, programmeId?: string) {
-    const query: Record<string, string> = { page: String(page), pageSize: String(pageSize) };
+  toMark(page: number, pageSize: number, programmeId?: string, type?: 'DIPLOMA' | 'STANDARD') {
+    const query: { page: string; pageSize: string; programmeId?: string; type?: 'DIPLOMA' | 'STANDARD' } = {
+      page: String(page),
+      pageSize: String(pageSize)
+    };
     if (programmeId) query.programmeId = programmeId;
+    if (type) query.type = type;
     return call<ToMarkPage>(() => classroomio.apprenticeship.evidence['to-mark'].$get({ query }));
   }
 

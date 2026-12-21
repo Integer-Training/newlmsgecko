@@ -38,6 +38,21 @@
       ? page.url.searchParams.get('section')!
       : 'progress'
   );
+  // Arrow-key roving tabindex: Left/Right/Home/End move between tabs and activate them.
+  function onTabKey(e: KeyboardEvent, index: number) {
+    const keys: Record<string, number> = {
+      ArrowRight: (index + 1) % SECTIONS.length,
+      ArrowLeft: (index - 1 + SECTIONS.length) % SECTIONS.length,
+      Home: 0,
+      End: SECTIONS.length - 1
+    };
+    if (!(e.key in keys)) return;
+    e.preventDefault();
+    const next = SECTIONS[keys[e.key]];
+    setSection(next.id);
+    requestAnimationFrame(() => document.getElementById(`tab-${next.id}`)?.focus());
+  }
+
   function setSection(id: string) {
     const url = new URL(page.url);
     url.searchParams.set('section', id);
@@ -94,6 +109,7 @@
     busyId = t.id;
     const ok = await programmesApi.patchEvidenceType(t.id, { label });
     if (ok) await programmesApi.loadSettings();
+    else snackbar.error(`Could not rename "${t.label}". The name was not changed.`);
     delete labelDraft[t.id];
     busyId = null;
   }
@@ -151,6 +167,8 @@
               role="tab"
               id="tab-{s.id}"
               aria-selected={section === s.id}
+              tabindex={section === s.id ? 0 : -1}
+              onkeydown={(e) => onTabKey(e, SECTIONS.indexOf(s))}
               aria-controls="panel-{s.id}"
               class="-mb-px border-b-2 px-3 py-2 text-sm font-medium {section === s.id
                 ? 'border-(--primary) text-(--foreground)'

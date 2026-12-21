@@ -80,10 +80,12 @@ async function loadReview(actor: Actor, reviewId: string) {
   return { review, enrolment };
 }
 
-function shapeReview(review: ApprReviewRow, today: string) {
+/** Staff comments are the apprentice's to read only once the review has been shared with them for signing. */
+const SHARED_WITH_LEARNER: readonly string[] = ['AWAITING_SIGNATURES', 'COMPLETE'];
+
+function shapeReview(review: ApprReviewRow, today: string, viewer: Actor) {
   const status = review.status as ApprReviewStatus;
-  return {
-    ...review,
+  const computed = {
     status,
     statusLabel: APPR_REVIEW_STATUS_LABELS[status] ?? review.status,
     overdue: isReviewOverdue(review, today),
@@ -93,6 +95,33 @@ function shapeReview(review: ApprReviewRow, today: string) {
       learner: Boolean(review.learnerSignedAt),
       employer: Boolean(review.employerSignedAt)
     }
+  };
+  if (isStaff(viewer)) return { ...review, ...computed };
+
+  // The apprentice gets an explicit whitelist: no internal user ids (who signed / recorded / created) and no staff
+  // comments until the review is shared for signing.
+  const shared = SHARED_WITH_LEARNER.includes(review.status);
+  return {
+    id: review.id,
+    enrolmentId: review.enrolmentId,
+    scheduledDate: review.scheduledDate,
+    heldDate: review.heldDate,
+    snapshot: review.snapshot,
+    progressSummary: review.progressSummary,
+    targets: review.targets,
+    files: review.files,
+    tutorComment: shared ? review.tutorComment : null,
+    learnerComment: review.learnerComment,
+    employerComment: shared ? review.employerComment : null,
+    tutorSignedName: review.tutorSignedName,
+    tutorSignedAt: review.tutorSignedAt,
+    learnerSignedName: review.learnerSignedName,
+    learnerSignedAt: review.learnerSignedAt,
+    employerSignedName: review.employerSignedName,
+    employerSignedAt: review.employerSignedAt,
+    nextReviewDate: review.nextReviewDate,
+    updatedAt: review.updatedAt,
+    ...computed
   };
 }
 
@@ -110,7 +139,7 @@ export async function listReviews(actor: Actor, enrolmentId: string, now: Date =
     });
   }
   const rows = await listReviewsForEnrolment(enrolment.id);
-  const items = rows.map((r) => shapeReview(r, today));
+  const items = rows.map((r) => shapeReview(r, today, actor));
   return { items, counts: { total: items.length, overdue: items.filter((r) => r.overdue).length } };
 }
 
@@ -130,7 +159,7 @@ export async function createReview(actor: Actor, enrolmentId: string, input: Rev
     })
   );
   await audit(actor, 'appr.review.scheduled', review.id, { enrolmentId: enrolment.id });
-  return shapeReview(review, todayIso());
+  return shapeReview(review, todayIso(), actor);
 }
 
 const CONTENT_FIELDS = ['heldDate', 'progressSummary', 'targets', 'tutorComment', 'employerComment'] as const;
@@ -167,7 +196,7 @@ export async function updateReview(actor: Actor, reviewId: string, input: Review
     );
     if (!updated) throw conflict('This review was just changed by someone else — reload and try again');
     await audit(actor, 'appr.review.learner_comment', review.id);
-    return shapeReview(updated, todayIso());
+    return shapeReview(updated, todayIso(), actor);
   }
 
   assertStaff(actor);
@@ -203,7 +232,7 @@ export async function updateReview(actor: Actor, reviewId: string, input: Review
       notifyReviewReadyToSign({ reviewId: review.id, learnerId: enrolment.learnerId, actorId: a.userId })
     );
   }
-  return shapeReview(updated, todayIso());
+  return shapeReview(updated, todayIso(), actor);
 }
 
 export async function cancelReview(actor: Actor, reviewId: string) {
@@ -216,7 +245,7 @@ export async function cancelReview(actor: Actor, reviewId: string) {
   );
   if (!updated) throw conflict('This review was just changed by someone else — reload and try again');
   await audit(actor, 'appr.review.cancelled', review.id, { signed: hasAnySignature(review) });
-  return shapeReview(updated, todayIso());
+  return shapeReview(updated, todayIso(), actor);
 }
 
 const SIGNATURE_FIELD = {
@@ -307,7 +336,7 @@ export async function signReview(actor: Actor, reviewId: string, input: ReviewSi
   if (!result) throw conflict('This review was just changed by someone else — reload and try again');
 
   await audit(actor, 'appr.review.signed', review.id, { role: input.role, completed: complete });
-  return { ...shapeReview(result.updated, today), scheduledNext: result.scheduledNext };
+  return { ...shapeReview(result.updated, today, actor), scheduledNext: result.scheduledNext };
 }
 
 // ── Review documents (the signed / written-up review record) ──
@@ -408,7 +437,7 @@ export async function setReviewFiles(actor: Actor, reviewId: string, input: Revi
       notifyReviewDocument({ reviewId: review.id, learnerId: enrolment.learnerId, actorId: a.userId })
     );
   }
-  return shapeReview(updated, todayIso());
+  return shapeReview(updated, todayIso(), actor);
 }
 
 /** Signed GET urls for review documents: staff with access, or the apprentice on their own review. Keys must be on THIS review. */

@@ -152,6 +152,40 @@ describe('scheduling + reading', () => {
   });
 });
 
+describe('learner view whitelist', () => {
+  const internals = {
+    tutorSignedBy: 'u-tutor',
+    employerRecordedBy: 'u-admin',
+    createdBy: 'u-admin',
+    dueNotifiedAt: UPDATED,
+    tutorComment: 'staff only',
+    employerComment: 'employer note'
+  };
+
+  it('the apprentice never sees internal user ids, and staff comments only once shared for signing', async () => {
+    vi.mocked(q.listReviewsForEnrolment).mockResolvedValue([
+      review({ id: 'r-draft', status: 'DRAFT', ...internals }),
+      review({ id: 'r-sign', status: 'AWAITING_SIGNATURES', ...internals }),
+      review({ id: 'r-done', status: 'COMPLETE', ...internals })
+    ] as never);
+    const res = await listReviews(self, ENR, NOW);
+    for (const item of res.items) {
+      for (const k of ['tutorSignedBy', 'employerRecordedBy', 'createdBy', 'organizationId', 'dueNotifiedAt']) {
+        expect(item).not.toHaveProperty(k);
+      }
+    }
+    expect(res.items.map((r) => r.tutorComment)).toEqual([null, 'staff only', 'staff only']);
+    expect(res.items.map((r) => r.employerComment)).toEqual([null, 'employer note', 'employer note']);
+    expect(res.items[0]).toHaveProperty('statusLabel');
+  });
+
+  it('staff still get the full row', async () => {
+    vi.mocked(q.listReviewsForEnrolment).mockResolvedValue([review({ status: 'DRAFT', ...internals })] as never);
+    const res = await listReviews(admin, ENR, NOW);
+    expect(res.items[0]).toMatchObject({ tutorSignedBy: 'u-tutor', tutorComment: 'staff only' });
+  });
+});
+
 describe('lazy first review on read', () => {
   it('staff viewing an enrolment ensure its first review (idempotent insert); a learner never triggers it', async () => {
     await listReviews(admin, ENR, NOW);

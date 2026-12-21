@@ -1,5 +1,6 @@
 <script lang="ts">
   import * as Page from '@cio/ui/base/page';
+  import { Button } from '@cio/ui/base/button';
   import { Spinner } from '@cio/ui/base/spinner';
   import { Empty } from '@cio/ui/custom/empty';
   import GraduationCapIcon from '@lucide/svelte/icons/graduation-cap';
@@ -11,6 +12,11 @@
 
 {#if !myApprenticeshipApi.loaded}
   <div class="flex justify-center py-16" role="status" aria-label="Loading your apprenticeship"><Spinner /></div>
+{:else if myApprenticeshipApi.error && !myApprenticeshipApi.currentEnrolmentId}
+  <div class="flex flex-col items-center gap-3 py-16" role="alert">
+    <p class="text-sm text-rose-600">{myApprenticeshipApi.error}</p>
+    <Button variant="outline" onclick={() => myApprenticeshipApi.load(true)}>Try again</Button>
+  </div>
 {:else if !myApprenticeshipApi.currentEnrolmentId}
   <Empty
     title="No apprenticeship yet"

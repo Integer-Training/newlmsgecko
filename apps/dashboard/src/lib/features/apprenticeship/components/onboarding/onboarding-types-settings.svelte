@@ -11,6 +11,7 @@
   import Trash2Icon from '@lucide/svelte/icons/trash-2';
   import { APPR_ONBOARDING_LABEL_MAX, APPR_ONBOARDING_TYPES_MAX } from '@cio/utils/constants/apprenticeship';
   import { snackbar } from '$features/ui/snackbar/store';
+  import ConfirmDialog from '../shared/confirm-dialog.svelte';
   import { programmesApi } from '../../api/programmes.svelte';
   import { apprOnboardingApi, type OnboardingTypeInput, type OnboardingTypeRow } from '../../api/onboarding.svelte';
 
@@ -20,6 +21,10 @@
   let types = $state<OnboardingTypeRow[] | null>(null);
   let loadError = $state<string | null>(null);
   let busyId = $state<string | null>(null);
+  // True while a reorder request is in flight: every move button is disabled so two moves cannot interleave.
+  let moving = $state(false);
+  let deleting = $state<OnboardingTypeRow | null>(null);
+  let deleteOpen = $state(false);
   let adding = $state(false);
   let newLabel = $state('');
   // Unsaved text edits keyed by type id.
@@ -78,21 +83,31 @@
   }
 
   async function move(index: number, dir: -1 | 1) {
-    if (!types) return;
+    if (!types || moving) return;
+    moving = true;
     const next = [...types];
     const [item] = next.splice(index, 1);
     next.splice(index + dir, 0, item);
     busyId = item.id;
     const res = await apprOnboardingApi.reorderTypes(next.map((t) => t.id));
     busyId = null;
+    moving = false;
     if (res.ok) types = res.data;
     else snackbar.error(res.error);
   }
 
-  async function remove(t: OnboardingTypeRow) {
+  function askRemove(t: OnboardingTypeRow) {
+    deleting = t;
+    deleteOpen = true;
+  }
+
+  async function remove() {
+    const t = deleting;
+    if (!t) return;
     busyId = t.id;
     const res = await apprOnboardingApi.deleteType(t.id);
     busyId = null;
+    deleteOpen = false;
     if (!res.ok) {
       snackbar.error(res.error);
       return;
@@ -150,7 +165,7 @@
               size="icon-sm"
               variant="ghost"
               aria-label="Move {t.label} up"
-              disabled={i === 0 || busyId === t.id}
+              disabled={i === 0 || moving || busyId === t.id}
               onclick={() => move(i, -1)}
             >
               <ArrowUpIcon class="size-4" />
@@ -159,7 +174,7 @@
               size="icon-sm"
               variant="ghost"
               aria-label="Move {t.label} down"
-              disabled={i === types.length - 1 || busyId === t.id}
+              disabled={i === types.length - 1 || moving || busyId === t.id}
               onclick={() => move(i, 1)}
             >
               <ArrowDownIcon class="size-4" />
@@ -170,7 +185,7 @@
               aria-label={t.inUse ? `${t.label} is in use — turn Requested off instead` : `Delete ${t.label}`}
               title={t.inUse ? 'In use — deactivate it instead' : 'Delete'}
               disabled={t.inUse || busyId === t.id}
-              onclick={() => remove(t)}
+              onclick={() => askRemove(t)}
             >
               <Trash2Icon class="size-4" />
             </Button>
@@ -257,3 +272,13 @@
     </form>
   {/if}
 </div>
+
+<ConfirmDialog
+  bind:open={deleteOpen}
+  title="Delete this document type?"
+  description={deleting ? `"${deleting.label}" will be removed from the list. This cannot be undone.` : ''}
+  confirmLabel="Delete"
+  destructive
+  busy={!!deleting && busyId === deleting.id}
+  onConfirm={remove}
+/>

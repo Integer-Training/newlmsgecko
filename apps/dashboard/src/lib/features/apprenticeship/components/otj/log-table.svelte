@@ -10,6 +10,7 @@
   import { snackbar } from '$features/ui/snackbar/store';
   import { otjApi, type OtjRow } from '../../api/otj.svelte';
   import { fmtDate, OTJ_STATUS_CLASS, OTJ_STATUS_LABEL } from '../shared/format';
+  import ConfirmDialog from '../shared/confirm-dialog.svelte';
 
   // The off-the-job log table: logs and OTJ-carrying evidence merged. Search + status filter + client paging.
   // Actions depend on role and status; the API enforces the same rules and answers 403 / 409 when they differ.
@@ -18,6 +19,8 @@
 
   interface Props {
     rows: OtjRow[];
+    /** Programme title by enrolment id, for the "From {programme}" tag on evidence rows. */
+    programmeByEnrolment?: Record<string, string>;
     pendingMinutes: number;
     onAdd: () => void;
     /** Withdrawn (closed) apprenticeship: hide Add log and row edit actions. */
@@ -72,16 +75,26 @@
 
   // Role rules (mirrored from the API): staff edit / delete anything not validated; a learner edits their own while
   // SUBMITTED or REJECTED and deletes while SUBMITTED. Reopening a validated log is admin only.
-  const canEdit = (r: OtjRow) => r.kind === 'LOG' && r.status !== 'VALIDATED';
-  const canDelete = (r: OtjRow) => r.kind === 'LOG' && (isStaff ? r.status !== 'VALIDATED' : r.status === 'SUBMITTED');
-  const canDecide = (r: OtjRow) => r.kind === 'LOG' && isStaff && r.status === 'SUBMITTED';
-  const canReopen = (r: OtjRow) => r.kind === 'LOG' && isAdmin && r.status === 'VALIDATED';
+  // A withdrawn (closed) apprenticeship is read-only: none of the write actions are offered.
+  const canEdit = (r: OtjRow) => !readOnly && r.kind === 'LOG' && r.status !== 'VALIDATED';
+  const canDelete = (r: OtjRow) =>
+    !readOnly && r.kind === 'LOG' && (isStaff ? r.status !== 'VALIDATED' : r.status === 'SUBMITTED');
+  const canDecide = (r: OtjRow) => !readOnly && r.kind === 'LOG' && isStaff && r.status === 'SUBMITTED';
+  const canReopen = (r: OtjRow) => !readOnly && r.kind === 'LOG' && isAdmin && r.status === 'VALIDATED';
 
-  async function remove(r: OtjRow) {
-    if (!confirm(`Delete "${r.title}"?`)) return;
+  let deleting = $state<OtjRow | null>(null);
+  let deleteOpen = $state(false);
+  function askDelete(r: OtjRow) {
+    deleting = r;
+    deleteOpen = true;
+  }
+  async function remove() {
+    const r = deleting;
+    if (!r) return;
     busy = r.id;
     const res = await otjApi.remove(r.id);
     busy = null;
+    deleteOpen = false;
     if (!res.ok) {
       snackbar.error(res.error);
       return;
@@ -108,6 +121,9 @@
     <h3 class="font-semibold">Off-the-job training log</h3>
     {#if !readOnly}<Button size="sm" onclick={onAdd}>Add log</Button>{/if}
   </div>
+  {#if readOnly}
+    <p class="text-xs text-(--muted-foreground)" role="status">This apprenticeship is closed — read only.</p>
+  {/if}
 
   <div class="flex flex-wrap items-end gap-3">
     <div class="min-w-48 flex-1 space-y-1">
@@ -218,7 +234,7 @@
                         <DropdownMenu.Item onclick={() => onReview(r, 'REJECT')}>Reject</DropdownMenu.Item>
                       {/if}
                       {#if canReopen(r)}<DropdownMenu.Item onclick={() => reopen(r)}>Reopen</DropdownMenu.Item>{/if}
-                      {#if canDelete(r)}<DropdownMenu.Item onclick={() => remove(r)}>Delete</DropdownMenu.Item>{/if}
+                      {#if canDelete(r)}<DropdownMenu.Item onclick={() => askDelete(r)}>Delete</DropdownMenu.Item>{/if}
                     {/if}
                   </DropdownMenu.Content>
                 </DropdownMenu.Root>
@@ -244,3 +260,13 @@
       : ''}.
   </p>
 </section>
+
+<ConfirmDialog
+  bind:open={deleteOpen}
+  title="Delete this log?"
+  description={deleting ? `"${deleting.title}" will be removed.` : ''}
+  confirmLabel="Delete"
+  destructive
+  busy={busy !== null && busy === deleting?.id}
+  onConfirm={remove}
+/>

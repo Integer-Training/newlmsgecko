@@ -280,13 +280,19 @@
 
   // Start fresh every time the dialog closes (Done, Cancel, overlay or escape).
   $effect(() => {
-    if (!open) untrack(reset);
+    if (!open)
+      untrack(() => {
+        tutorsLoaded = false;
+        reset();
+      });
   });
 
   // Tutors of the chosen programmes first (labelled), everyone else after. Loaded when the Tutor step opens.
   let tutorRows = $state<ApprTutorRow[]>([]);
+  let tutorsLoaded = $state(false);
   $effect(() => {
-    if (open && step === 3 && tutorRows.length === 0) {
+    if (open && step === 3 && !tutorsLoaded) {
+      tutorsLoaded = true; // once per open, even when the list comes back empty
       void apprTutorsAdminApi.list().then((r) => {
         if (r.ok) tutorRows = r.data;
       });

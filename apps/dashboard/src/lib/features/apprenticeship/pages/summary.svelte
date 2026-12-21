@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { page as appPage } from '$app/state';
   import * as Page from '@cio/ui/base/page';
   import * as Select from '@cio/ui/base/select';
@@ -36,6 +36,13 @@
     const qs = q.toString();
     return qs ? `${base}?${qs}` : base;
   }
+  const toMarkHref = $derived.by(() => {
+    const q = new URLSearchParams();
+    if (typeFilter) q.set('type', typeFilter);
+    if (programmeId) q.set('programmeId', programmeId);
+    const qs = q.toString();
+    return `${base}/to-mark${qs ? `?${qs}` : ''}`;
+  });
   const programmeOptions = $derived(
     enrolmentsApi.programmes.filter((p) => !typeFilter || (p.type ?? 'DIPLOMA') === typeFilter)
   );
@@ -52,6 +59,7 @@
     const type = typeFilter;
     reload;
     const id = ++reqId;
+    untrack(() => (loading = true));
     apprSummaryApi.get(pid || undefined, type || undefined).then((res) => {
       if (id !== reqId) return;
       loading = false;
@@ -129,11 +137,11 @@
   </div>
 {/snippet}
 
-{#snippet stat(value: number, label: string, href?: string, tone = '')}
+{#snippet stat(value: number, label: string, href?: string, tone = '', linkLabel = 'View')}
   <div class={cardClass}>
     <p class="text-2xl font-semibold {tone}">{value}</p>
     <p class="text-sm text-(--muted-foreground)">{label}</p>
-    {#if href}<a class="{linkClass} mt-1 inline-block" {href}>View</a>{/if}
+    {#if href}<a class="{linkClass} mt-1 inline-block" {href}>{linkLabel}</a>{/if}
   </div>
 {/snippet}
 
@@ -230,6 +238,14 @@
           <p role="alert" class="text-sm text-rose-600">{error}</p>
           <Button variant="outline" size="sm" class="mt-3" onclick={() => (reload += 1)}>Try again</Button>
         </div>
+      {:else if error}
+        <p role="alert" class="mb-3 rounded-md border border-rose-200 p-2 text-sm text-rose-600">
+          {error}
+          <Button variant="link" size="sm" onclick={() => (reload += 1)}>Try again</Button>
+        </p>
+      {/if}
+      {#if loading || (error && !data)}
+        <!-- shown above -->
       {:else if data && learnerTotal === 0}
         <Empty
           title="No apprentices yet"
@@ -264,7 +280,7 @@
 
           <div class="grid grid-cols-2 gap-3 md:grid-cols-5">
             {@render stat(data.learners.both, 'Learners on both', `${base}?type=BOTH`)}
-            {@render stat(data.toMark, 'Evidence to mark', `${base}/to-mark`, data.toMark > 0 ? warnTone : '')}
+            {@render stat(data.toMark, 'Evidence to mark', toMarkHref, data.toMark > 0 ? warnTone : '')}
             {#if $isOrgAdmin}
               {@render stat(data.onboardingIncomplete, 'Onboarding incomplete', listHref({ onboarding: 'incomplete' }))}
               {@render stat(data.iqa.pending, 'IQA samples pending', `${base}/iqa`)}
@@ -279,8 +295,9 @@
             {@render stat(
               data.tasks.overdue,
               'Overdue tasks',
-              undefined,
-              data.tasks.overdue > 0 ? 'text-rose-700 dark:text-rose-300' : ''
+              listHref(),
+              data.tasks.overdue > 0 ? 'text-rose-700 dark:text-rose-300' : '',
+              'View learners'
             )}
           </div>
 

@@ -65,6 +65,15 @@
 
   <Page.Body>
     {#snippet child()}
+      {#if error && rows}
+        <div
+          class="mb-3 flex items-center gap-2 rounded-md border border-rose-200 p-2 text-sm text-rose-600"
+          role="alert"
+        >
+          {error}
+          <Button variant="outline" size="sm" onclick={load}>Retry</Button>
+        </div>
+      {/if}
       {#if error && !rows}
         <div class="flex flex-col items-center gap-3 py-16" role="alert">
           <p class="text-sm text-red-600">{error}</p>

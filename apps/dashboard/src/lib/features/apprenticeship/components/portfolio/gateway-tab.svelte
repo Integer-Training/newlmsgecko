@@ -14,6 +14,7 @@
   import { gatewayApi, type GatewayItem } from '../../api/gateway.svelte';
   import type { PortfolioStore } from '../../stores/portfolio.svelte';
   import StageChip from '../shared/stage-chip.svelte';
+  import ConfirmDialog from '../shared/confirm-dialog.svelte';
   import { fmtDate, fmtMinutes } from '../shared/format';
 
   // Gateway tab: the programme's checklist for this learner (automatic items are live and explained; manual items are
@@ -26,14 +27,22 @@
   }
   let { store }: Props = $props();
 
+  // A withdrawn (closed) apprenticeship is read-only: staff see the checklist but cannot change anything.
+  const readOnly = $derived(store.readOnly);
   const isStaff = $derived($isOrgTeamMember === true);
   const isAdmin = $derived($isOrgAdmin === true);
+  const canWrite = $derived(isStaff && !readOnly);
   const gw = $derived(store.data?.gateway ?? null);
   const locked = $derived(gw?.locked ?? false);
 
   // Why an automatic item is (not) done, from the portfolio the page already holds.
   const unitStats = $derived.by(() => {
-    const units = store.portfolios.flatMap((p) => p.qualifications).flatMap((q) => q.units);
+    // Same rule as the API: a withdrawn half of a pair whose other half is active is not counted (unless every half
+    // is withdrawn, i.e. the apprenticeship is closed).
+    const all = store.portfolios;
+    const closed = all.length > 0 && all.every((p) => !!p.enrolment.withdrawnAt);
+    const counted = all.filter((p) => closed || !p.enrolment.withdrawnAt);
+    const units = counted.flatMap((p) => p.qualifications).flatMap((q) => q.units);
     return { total: units.length, complete: units.filter((u) => u.status === 'COMPLETE').length };
   });
   function why(item: GatewayItem): string | null {
@@ -52,10 +61,20 @@
   let busyKey = $state<string | null>(null);
   let error = $state<string | null>(null);
 
+  // What each field last held from the server: a field the staff member has typed into (differs from this) is left
+  // alone when the page refreshes, so an unsaved note is never wiped by someone else's tick.
+  const seededNotes: Record<string, string> = {};
+
   $effect(() => {
     const items = gw?.items ?? [];
     untrack(() => {
-      notes = Object.fromEntries(items.map((i) => [i.key, i.note ?? '']));
+      const next = { ...notes };
+      for (const i of items) {
+        const server = i.note ?? '';
+        if (next[i.key] === undefined || next[i.key] === seededNotes[i.key]) next[i.key] = server;
+        seededNotes[i.key] = server;
+      }
+      notes = next;
     });
   });
 
@@ -113,12 +132,23 @@
   let epaBusy = $state(false);
   let epaError = $state<string | null>(null);
 
+  // Reseed only the EPA fields that have not been edited (same idea as the notes above).
+  let seededEpa = { booked: '', result: '', resultDate: '' };
+  let epaSeeded = false;
+
   $effect(() => {
     const g = gw;
     untrack(() => {
-      booked = g?.epaBookedDate ?? '';
-      result = g?.epaResult ?? '';
-      resultDate = g?.epaResultDate ?? '';
+      const server = {
+        booked: g?.epaBookedDate ?? '',
+        result: g?.epaResult ?? '',
+        resultDate: g?.epaResultDate ?? ''
+      };
+      if (!epaSeeded || booked === seededEpa.booked) booked = server.booked;
+      if (!epaSeeded || result === seededEpa.result) result = server.result;
+      if (!epaSeeded || resultDate === seededEpa.resultDate) resultDate = server.resultDate;
+      seededEpa = server;
+      epaSeeded = true;
     });
   });
 
@@ -138,10 +168,15 @@
   const saveBooked = () => saveEpa({ epaBookedDate: booked || null }, 'EPA booking saved');
   const saveResult = () =>
     saveEpa({ epaResult: result as ApprEpaResult, epaResultDate: resultDate }, 'EPA result saved');
-  const clearResult = () => saveEpa({ epaResult: null }, 'EPA result cleared');
+  let clearOpen = $state(false);
+  async function clearResult() {
+    await saveEpa({ epaResult: null }, 'EPA result cleared');
+    clearOpen = false;
+  }
 
   const resultLabel = (r: string) => APPR_EPA_RESULT_LABELS[r as ApprEpaResult] ?? r;
-  const canEditResult = $derived(isStaff && locked);
+  // An admin can change a recorded result; other staff can only record the first one.
+  const canEditResult = $derived(canWrite && locked && (isAdmin || !gw?.epaResult));
 </script>
 
 {#if !gw}
@@ -152,6 +187,10 @@
       <h3 class="font-semibold">Gateway</h3>
       <StageChip stage={gw.stage} label={gw.stageLabel} />
     </div>
+
+    {#if readOnly}
+      <p class="text-xs text-(--muted-foreground)" role="status">This apprenticeship is closed — read only.</p>
+    {/if}
 
     {#if locked}
       <p
@@ -166,7 +205,7 @@
         class="flex flex-wrap items-center justify-between gap-2 rounded-md bg-violet-50 px-3 py-2 text-sm text-violet-800 dark:bg-violet-500/10 dark:text-violet-300"
       >
         <span>Ready for gateway — every checklist item is complete.</span>
-        {#if isStaff}
+        {#if canWrite}
           <Button
             size="sm"
             onclick={() => {
@@ -195,7 +234,7 @@
     <ul class="divide-y rounded-lg border" aria-label="Gateway checklist">
       {#each gw.items as item (item.key)}
         <li class="flex flex-wrap items-start gap-3 px-4 py-3">
-          {#if item.kind === 'MANUAL' && isStaff}
+          {#if item.kind === 'MANUAL' && canWrite}
             <Checkbox
               class="mt-0.5"
               checked={item.done}
@@ -219,7 +258,7 @@
               <p class="text-xs text-(--muted-foreground)">{why(item)}</p>
             {/if}
             {#if item.kind === 'MANUAL'}
-              {#if isStaff}
+              {#if canWrite}
                 <div class="flex flex-wrap items-center gap-2">
                   <Input
                     class="max-w-sm"
@@ -253,7 +292,7 @@
       {/each}
     </ul>
 
-    {#if locked && isAdmin && !gw.epaResult}
+    {#if locked && isAdmin && !readOnly && !gw.epaResult}
       <div>
         <Button
           variant="outline"
@@ -333,7 +372,9 @@
                     (result === (gw.epaResult ?? '') && resultDate === (gw.epaResultDate ?? ''))}>Save result</Button
                 >
                 {#if gw.epaResult && isAdmin}
-                  <Button size="sm" variant="outline" onclick={clearResult} disabled={epaBusy}>Clear result</Button>
+                  <Button size="sm" variant="outline" onclick={() => (clearOpen = true)} disabled={epaBusy}
+                    >Clear result</Button
+                  >
                 {/if}
               </div>
               {#if result && !resultDate}
@@ -355,7 +396,17 @@
   </div>
 {/if}
 
-{#if isStaff}
+{#if canWrite}
+  <ConfirmDialog
+    bind:open={clearOpen}
+    title="Clear the EPA result?"
+    description="The recorded result and its date are removed. The learner stops showing as having completed end-point assessment."
+    confirmLabel="Clear result"
+    destructive
+    busy={epaBusy}
+    onConfirm={clearResult}
+  />
+
   <Dialog.Root bind:open={confirmOpen}>
     <Dialog.Content class="sm:max-w-md">
       <Dialog.Header>

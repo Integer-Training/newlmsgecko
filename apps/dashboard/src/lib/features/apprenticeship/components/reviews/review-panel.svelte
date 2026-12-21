@@ -35,6 +35,8 @@
   let { open = $bindable(), review, store }: Props = $props();
 
   const isStaff = $derived($isOrgTeamMember === true);
+  // A withdrawn (closed) apprenticeship is read-only: no editing, signing or cancelling.
+  const readOnly = $derived(store.readOnly);
 
   // ── Form state (reset whenever the server version changes) ──
   let scheduledDate = $state('');
@@ -55,8 +57,10 @@
   let cancelOpen = $state(false);
 
   let seededId = '';
+  // Bumped by "Reload latest version" so the form re-seeds even if the server version looks the same.
+  let reseed = $state(0);
   $effect(() => {
-    const key = review ? `${review.id}|${review.updatedAt}` : '';
+    const key = review ? `${review.id}|${review.updatedAt}|${reseed}` : '';
     void key;
     untrack(() => {
       if (!review) return;
@@ -84,9 +88,9 @@
   const anySigned = $derived(
     !!review && (review.signatures.tutor || review.signatures.learner || review.signatures.employer)
   );
-  const staffCanEdit = $derived(isStaff && !!review && !locked && !final);
+  const staffCanEdit = $derived(isStaff && !readOnly && !!review && !locked && !final);
   const learnerCanComment = $derived(
-    !isStaff && !!review && ['DRAFT', 'AWAITING_SIGNATURES'].includes(status) && !review.signatures.learner
+    !isStaff && !readOnly && !!review && ['DRAFT', 'AWAITING_SIGNATURES'].includes(status) && !review.signatures.learner
   );
   const awaiting = $derived(status === 'AWAITING_SIGNATURES');
 
@@ -136,10 +140,14 @@
     conflict = /changed by someone else|reload|closed|locked/i.test(message);
   }
 
+  // Discard the local draft and show the server's latest version: forget which review was seeded so the form
+  // re-seeds even though it is dirty.
   async function reload() {
     busy = true;
     await store.refresh();
     busy = false;
+    seededId = '';
+    reseed += 1;
     error = null;
     conflict = false;
   }
@@ -241,6 +249,10 @@
       </Sheet.Header>
 
       <div class="space-y-5 px-4 pb-6">
+        {#if readOnly}
+          <p class="text-xs text-(--muted-foreground)" role="status">This apprenticeship is closed — read only.</p>
+        {/if}
+
         {#if lockReason}
           <p class="flex items-start gap-2 rounded-md bg-(--muted) px-3 py-2 text-sm">
             <LockIcon size={16} class="mt-0.5 shrink-0" /> <span>{lockReason}</span>
@@ -265,7 +277,13 @@
           <ReviewSnapshotView {snapshot} captured={status === 'COMPLETE' && !!review.snapshot} />
         {/if}
 
-        <ReviewFiles {review} {isStaff} onchange={(r) => store.applyReview(r)} onreload={() => store.refresh()} />
+        <ReviewFiles
+          {review}
+          {isStaff}
+          {readOnly}
+          onchange={(r) => store.applyReview(r)}
+          onreload={() => store.refresh()}
+        />
 
         <!-- Fields -->
         <div class="space-y-4">
@@ -457,7 +475,7 @@
                 <p class="text-sm text-emerald-700 dark:text-emerald-300">
                   {signedLine(review.tutorSignedName, review.tutorSignedAt)}
                 </p>
-              {:else if isStaff && awaiting}
+              {:else if isStaff && awaiting && !readOnly}
                 <div class="mt-2 flex flex-wrap items-end gap-2">
                   <div class="space-y-1">
                     <label for="sig-tutor" class="text-xs text-(--muted-foreground)">Type your full name</label>
@@ -480,7 +498,7 @@
                 <p class="text-sm text-emerald-700 dark:text-emerald-300">
                   {signedLine(review.learnerSignedName, review.learnerSignedAt)}
                 </p>
-              {:else if !isStaff && awaiting}
+              {:else if !isStaff && awaiting && !readOnly}
                 <div class="mt-2 flex flex-wrap items-end gap-2">
                   <div class="space-y-1">
                     <label for="sig-learner" class="text-xs text-(--muted-foreground)">Type your full name</label>
@@ -489,7 +507,7 @@
                   <Button
                     onclick={() => sign('LEARNER', learnerName)}
                     loading={busy}
-                    disabled={busy || dirty || !learnerName.trim()}>Sign as learner</Button
+                    disabled={busy || dirty || !learnerName.trim()}>Sign as apprentice</Button
                   >
                 </div>
                 {#if dirty}<p class="mt-1 text-xs text-amber-700">Save your comment before signing.</p>{/if}
@@ -505,7 +523,7 @@
                   {signedLine(review.employerSignedName, review.employerSignedAt)}
                   <span class="text-xs text-(--muted-foreground)"> · recorded by staff on the employer's behalf</span>
                 </p>
-              {:else if isStaff && awaiting}
+              {:else if isStaff && awaiting && !readOnly}
                 <div class="mt-2 space-y-2">
                   <div class="space-y-1">
                     <label for="sig-employer" class="text-xs text-(--muted-foreground)">Employer's full name</label>
@@ -543,7 +561,7 @@
           </p>
         {/if}
 
-        {#if isStaff && !final}
+        {#if isStaff && !final && !readOnly}
           <div class="border-t pt-4">
             <Button variant="outline" class="text-rose-600" onclick={() => (cancelOpen = true)} disabled={busy}
               >Cancel this review</Button

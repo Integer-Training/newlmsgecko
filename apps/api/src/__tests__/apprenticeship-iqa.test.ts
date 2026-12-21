@@ -8,6 +8,7 @@ vi.mock('@cio/db/queries/apprenticeship', () => ({
   isProgrammeTutor: vi.fn(async () => false),
   isProgrammeTutorOfLinked: vi.fn(async () => false),
   getApprEnrolment: vi.fn(),
+  getLinkedEnrolment: vi.fn(async () => null),
   getIqaEvidenceContext: vi.fn(),
   getIqaSample: vi.fn(),
   getIqaSampleView: vi.fn(async (_o: string, id: string) => ({ id, outcome: 'PENDING' })),
@@ -81,6 +82,7 @@ const sample = (o: Record<string, unknown> = {}) => ({
   id: SAMPLE,
   organizationId: ORG,
   evidenceId: EV,
+  enrolmentId: ENR,
   assessorId: 'u-assessor',
   outcome: 'PENDING',
   ...o
@@ -110,6 +112,12 @@ beforeEach(() => {
   vi.clearAllMocks();
   vi.mocked(q.getIqaEvidenceContext).mockResolvedValue(evidence() as never);
   vi.mocked(q.getIqaSample).mockResolvedValue(sample() as never);
+  vi.mocked(q.getApprEnrolment).mockResolvedValue({
+    id: ENR,
+    organizationId: ORG,
+    withdrawnAt: null,
+    primaryEnrolmentId: null
+  } as never);
   vi.mocked(q.getIqaTargetPct).mockResolvedValue(null);
   vi.mocked(q.getIqaSampleViewByEvidence).mockResolvedValue(null);
   vi.mocked(q.isProgrammeTutor).mockResolvedValue(false);
@@ -374,6 +382,30 @@ describe('acknowledge', () => {
     vi.mocked(q.getIqaSample).mockResolvedValue(sample({ outcome: 'AGREE' }) as never);
     expect(await status(acknowledgeIqaOutcome(assessor, SAMPLE, { decidedAt: DECIDED }))).toBe(200);
     expect(await status(acknowledgeIqaOutcome(assessor, SAMPLE, { decidedAt: DECIDED }))).toBe(200);
+  });
+});
+
+describe('withdrawn (closed) apprenticeship', () => {
+  it('sampling, deciding and removing a sample are refused with 409', async () => {
+    vi.mocked(q.getApprEnrolment).mockResolvedValue({
+      id: ENR,
+      organizationId: ORG,
+      withdrawnAt: '2026-05-01T00:00:00Z',
+      primaryEnrolmentId: null
+    } as never);
+    expect(await status(createIqaSample(admin, { evidenceId: EV }))).toBe(409);
+    expect(await status(decideIqaSampleOutcome(admin, SAMPLE, { outcome: 'AGREE', expectedOutcome: 'PENDING' }))).toBe(
+      409
+    );
+    expect(await status(deleteIqaSample(admin, SAMPLE))).toBe(409);
+    expect(q.insertIqaSample).not.toHaveBeenCalled();
+    expect(q.decideIqaSample).not.toHaveBeenCalled();
+    expect(q.deletePendingIqaSample).not.toHaveBeenCalled();
+  });
+
+  it('an enrolment that cannot be found fails closed (404)', async () => {
+    vi.mocked(q.getApprEnrolment).mockResolvedValue(null as never);
+    expect(await status(deleteIqaSample(admin, SAMPLE))).toBe(404);
   });
 });
 

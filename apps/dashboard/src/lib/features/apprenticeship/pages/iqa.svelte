@@ -26,6 +26,7 @@
   import EvidenceStatusChip from '../components/shared/evidence-status-chip.svelte';
   import ProgrammeTypeChip from '../components/shared/programme-type-chip.svelte';
   import IqaOutcomeChip from '../components/shared/iqa-outcome-chip.svelte';
+  import ConfirmDialog from '../components/shared/confirm-dialog.svelte';
   import { fmtDate } from '../components/shared/format';
 
   // Gecko Apprenticeships — IQA sampling (admin). Coverage per assessor and unit against the sampling target, a
@@ -61,6 +62,7 @@
   let saving = $state(false);
   let reviewError = $state<string | null>(null);
   let removing = $state(false);
+  let removeOpen = $state(false);
 
   const base = $derived(apprenticeshipsBase(appPage.url.pathname, $currentOrg.siteName));
   const programmeLabel = $derived(
@@ -200,6 +202,7 @@
     removing = true;
     const res = await apprIqaApi.remove(reviewing.id);
     removing = false;
+    removeOpen = false;
     if (res.ok) {
       snackbar.success('Sample removed.');
       sheetOpen = false;
@@ -294,6 +297,13 @@
         {/if}
       </div>
 
+      {#if error && coverage}
+        <p role="alert" class="mb-3 flex flex-wrap items-center gap-2 text-sm text-rose-600">
+          Could not refresh: {error}
+          <Button variant="outline" size="sm" onclick={() => (reload += 1)}>Try again</Button>
+        </p>
+      {/if}
+
       {#if error && !coverage}
         <div class="rounded-lg border border-rose-200 p-6 text-center">
           <p role="alert" class="text-sm text-rose-600">{error}</p>
@@ -380,7 +390,12 @@
 
           <section aria-labelledby="iqa-units">
             <h2 id="iqa-units" class="mb-2 font-medium">Coverage by unit</h2>
-            {#if coverage.units.length === 0}
+            {#if assessorId}
+              <!-- The unit coverage is per programme, not per assessor, so it is hidden while an assessor is chosen. -->
+              <p class="text-sm text-(--muted-foreground)">
+                Unit coverage is not split by assessor. Choose "All assessors" to see it.
+              </p>
+            {:else if coverage.units.length === 0}
               <p class="text-sm text-(--muted-foreground)">No units with passed evidence yet.</p>
             {:else}
               {#each unitGroups as g (g.id)}
@@ -611,7 +626,7 @@
 
         <div class="flex items-center justify-between gap-2">
           {#if reviewing.outcome === 'PENDING'}
-            <Button variant="outline" onclick={removeSample} loading={removing} disabled={removing || saving}
+            <Button variant="outline" onclick={() => (removeOpen = true)} disabled={removing || saving}
               >Remove sample</Button
             >
           {:else}
@@ -626,3 +641,13 @@
     {/if}
   </Sheet.Content>
 </Sheet.Root>
+
+<ConfirmDialog
+  bind:open={removeOpen}
+  title="Remove this sample?"
+  description="The evidence goes back into the pool and can be sampled again. Only samples with no outcome yet can be removed."
+  confirmLabel="Remove sample"
+  destructive
+  busy={removing}
+  onConfirm={removeSample}
+/>

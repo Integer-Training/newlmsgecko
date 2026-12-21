@@ -261,6 +261,7 @@ export const ZCriterionEvidenceQuery = z.object({ enrolmentId: z.uuid() });
 
 export const ZToMarkQuery = z.object({
   programmeId: z.uuid().optional(),
+  type: z.enum(['DIPLOMA', 'STANDARD']).optional(),
   page: z.coerce.number().int().min(1).max(100000).default(1),
   pageSize: z.coerce.number().int().min(1).max(100).default(25)
 });

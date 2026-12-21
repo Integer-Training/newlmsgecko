@@ -44,7 +44,7 @@
   let typeFilter = $state<ApprProgrammeType | 'BOTH' | ''>(
     typeParam === 'DIPLOMA' || typeParam === 'STANDARD' || typeParam === 'BOTH' ? typeParam : ''
   );
-  let tutorId = $state('');
+  let tutorId = $state(q0.get('tutorId') ?? '');
   // Deploy 5: default list = active; Withdrawn / All are opt-in.
   const stateParam = q0.get('state');
   let stateFilter = $state<EnrolmentState>(stateParam === 'withdrawn' || stateParam === 'all' ? stateParam : 'active');
@@ -79,12 +79,12 @@
     }
   }
   const has = (k: ColKey) => extraCols.includes(k);
-  let noTutor = $state(false);
+  let noTutor = $state(q0.get('noTutor') === '1');
   // ?onboarding=incomplete (the Summary card) opens the list already filtered.
   let onboardingIncomplete = $state(q0.get('onboarding') === 'incomplete');
-  let searchValue = $state('');
-  let debouncedSearch = $state('');
-  let page = $state(1);
+  let searchValue = $state(q0.get('q') ?? '');
+  let debouncedSearch = $state(q0.get('q') ?? '');
+  let page = $state(Math.max(1, Number(q0.get('page')) || 1));
   // ?enrol=1 (workspace button) opens the wizard; &learner=<id>&programme=<id> pre-fills it ("Add the paired standard").
   let addOpen = $state(appPage.url.searchParams.get('enrol') === '1');
   let presetLearner = $state(appPage.url.searchParams.get('learner') ?? '');
@@ -182,6 +182,30 @@
       pageSize: PAGE_SIZE
     };
     untrack(() => enrolmentsApi.load(filters));
+  });
+
+  // Keep the filters in the URL (replaceState, no new history entry) so Back from a learner restores them.
+  $effect(() => {
+    const entries: [string, string][] = [
+      ['type', typeFilter],
+      ['status', status],
+      ['programmeId', programmeId],
+      ['tutorId', tutorId],
+      ['state', stateFilter === 'active' ? '' : stateFilter],
+      ['noTutor', noTutor ? '1' : ''],
+      ['onboarding', onboardingIncomplete ? 'incomplete' : ''],
+      ['q', debouncedSearch],
+      ['page', page > 1 ? String(page) : '']
+    ];
+    untrack(() => {
+      const url = new URL(appPage.url);
+      for (const [k, v] of entries) {
+        if (v) url.searchParams.set(k, v);
+        else url.searchParams.delete(k);
+      }
+      if (url.search === appPage.url.search) return;
+      void goto(url.pathname + url.search, { replaceState: true, noScroll: true, keepFocus: true });
+    });
   });
 
   function reset() {

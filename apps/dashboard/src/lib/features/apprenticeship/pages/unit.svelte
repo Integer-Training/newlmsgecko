@@ -242,7 +242,8 @@
                   size="sm"
                   disabled={store.evidenceBlocked || allCriterionIds.length === 0}
                   title={store.evidenceBlocked ? store.blockedMessage : undefined}
-                  onclick={() => store.openNewEvidence(allCriterionIds, null, store.enrolmentId)}
+                  onclick={() =>
+                    store.openNewEvidence(mode === 'learner' ? [] : allCriterionIds, null, store.enrolmentId)}
                 >
                   <PlusIcon size={14} class="mr-1" /> Add evidence (all)
                 </Button>

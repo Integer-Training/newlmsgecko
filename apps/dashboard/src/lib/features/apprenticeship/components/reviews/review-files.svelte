@@ -18,12 +18,14 @@
   interface Props {
     review: ReviewItem;
     isStaff: boolean;
+    /** Withdrawn (closed) apprenticeship: documents can be listed and downloaded but not changed. */
+    readOnly?: boolean;
     /** Called with the updated review after a successful change. */
     onchange: (review: ReviewItem) => void;
     /** Asks the parent to reload the latest version (after a conflict). */
     onreload?: () => void;
   }
-  let { review, isStaff, onchange, onreload }: Props = $props();
+  let { review, isStaff, readOnly = false, onchange, onreload }: Props = $props();
 
   const MAX_FILES = 10;
   const ALLOWED = [
@@ -45,7 +47,7 @@
   const ACCEPT = ALLOWED.map((e) => `.${e}`).join(',');
 
   const files = $derived<ReviewFile[]>(review.files ?? []);
-  const canEdit = $derived(isStaff && review.status !== 'CANCELLED');
+  const canEdit = $derived(isStaff && !readOnly && review.status !== 'CANCELLED');
   const needsRecord = $derived(
     canEdit && files.length === 0 && (!!review.heldDate || ['AWAITING_SIGNATURES', 'COMPLETE'].includes(review.status))
   );

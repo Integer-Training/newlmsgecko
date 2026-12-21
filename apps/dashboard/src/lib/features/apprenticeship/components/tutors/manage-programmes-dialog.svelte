@@ -31,6 +31,12 @@
       loadedFor = tutorId;
       load(tutorId);
     }
+    // Closed (Cancel, X, Esc, outside): drop the loaded state so reopening shows fresh data.
+    if (!open) {
+      loadedFor = null;
+      data = null;
+      error = '';
+    }
   });
 
   async function load(id: string) {
@@ -81,32 +87,31 @@
     selected = next;
   }
 
-  function onOpenChange(next: boolean) {
-    if (!next) loadedFor = null;
-  }
-
   async function save() {
     if (!tutorId || !data || busy) return;
     busy = true;
     const res = await apprTutorsApi.setTutorProgrammes(tutorId, selected);
     busy = false;
     if (res.ok) {
-      snackbar.success('Apprenticeships updated');
+      snackbar.success('Programmes updated');
       open = false;
       loadedFor = null;
     } else snackbar.error(res.error);
   }
 </script>
 
-<Dialog.Root bind:open {onOpenChange}>
+<Dialog.Root bind:open>
   <Dialog.Content class="sm:max-w-md">
     <Dialog.Header>
-      <Dialog.Title>Manage apprenticeships</Dialog.Title>
+      <Dialog.Title>Programmes for {tutorName}</Dialog.Title>
       <Dialog.Description>Choose the apprenticeship programmes {tutorName} teaches.</Dialog.Description>
     </Dialog.Header>
 
     {#if error}
-      <p class="py-6 text-center text-sm text-red-600">{error}</p>
+      <div class="py-6 text-center" role="alert">
+        <p class="text-sm text-red-600">{error}</p>
+        <Button variant="outline" size="sm" class="mt-3" onclick={() => tutorId && load(tutorId)}>Try again</Button>
+      </div>
     {:else if !data}
       <p class="ui:text-muted-foreground py-6 text-center text-sm">Loading…</p>
     {:else}
@@ -159,7 +164,7 @@
 
     <Dialog.Footer class="mt-4">
       <Button variant="outline" onclick={() => (open = false)}>Cancel</Button>
-      <Button onclick={save} loading={busy} disabled={!data}>Save apprenticeships</Button>
+      <Button onclick={save} loading={busy} disabled={!data}>Save programmes</Button>
     </Dialog.Footer>
   </Dialog.Content>
 </Dialog.Root>

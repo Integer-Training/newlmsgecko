@@ -11,7 +11,7 @@ export type ApprEvidenceStatus = (typeof APPR_EVIDENCE_STATUSES)[number];
 
 export const APPR_EVIDENCE_STATUS_LABELS: Record<ApprEvidenceStatus, string> = {
   SUBMITTED: 'Submitted',
-  ACCEPTED: 'Accepted',
+  ACCEPTED: 'Passed',
   REFERRED: 'Referred'
 };
 

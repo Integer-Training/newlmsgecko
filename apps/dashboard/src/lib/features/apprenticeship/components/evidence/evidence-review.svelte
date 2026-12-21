@@ -260,7 +260,7 @@
     {:else}
       <ul class="space-y-1">
         {#each ev.files as f (f.key)}
-          <li>
+          <li class="flex flex-wrap items-center justify-between gap-2">
             <button
               type="button"
               class="ui:text-primary inline-flex min-h-11 items-center gap-1.5 text-sm hover:underline"
@@ -270,6 +270,15 @@
               {f.name}
               <span class="text-xs text-(--muted-foreground)">{fmtBytes(f.size)}</span>
             </button>
+            <Button
+              variant="outline"
+              size="sm"
+              class="min-h-11 min-w-11"
+              aria-label="Download {f.name}"
+              onclick={() => evidenceApi.openFile(ev.id, f.key)}
+            >
+              <DownloadIcon size={14} class="mr-1" aria-hidden="true" /> Download
+            </Button>
           </li>
         {/each}
       </ul>

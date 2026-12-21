@@ -1,7 +1,12 @@
 import { randomUUID } from 'node:crypto';
 
 import { AppError, ErrorCodes } from '@api/utils/errors';
-import { assertCarrierWritable, canAccessLearner, requireAuthed } from '@api/services/apprenticeship/access';
+import {
+  assertCarrierWritable,
+  canAccessLearner,
+  isEnrolmentWritable,
+  requireAuthed
+} from '@api/services/apprenticeship/access';
 import { assertAllowedFile } from '@api/services/apprenticeship/checks';
 import { ENROLMENT_ENTITY, notifySafely } from '@api/services/apprenticeship/notifications';
 import { emitNotification } from '@api/services/comms/notify';
@@ -158,6 +163,7 @@ async function isCompleteNow(enrolment: Enrolment, client: DbOrTxClient) {
 
 export async function getOnboarding(actor: Actor, enrolmentId: string) {
   const { enrolment, viewer } = await resolveViewer(actor, enrolmentId);
+  const readOnly = !(await isEnrolmentWritable(enrolment.primaryEnrolmentId ?? enrolment.id));
   await ensureOnboardingTypes(enrolment.organizationId);
   const [types, docRows] = await Promise.all([
     listOnboardingTypes(enrolment.organizationId),
@@ -203,7 +209,17 @@ export async function getOnboarding(actor: Actor, enrolmentId: string) {
       };
     });
 
-  return { enrolmentId: enrolment.id, complete, counts, canSeeFiles, items };
+  // canReview: only an admin on an open apprenticeship may approve / send back (the client shows those buttons from
+  // this, not from the org role). readOnly: the apprenticeship is closed (withdrawn), so every write is refused.
+  return {
+    enrolmentId: enrolment.id,
+    complete,
+    counts,
+    canSeeFiles,
+    canReview: viewer === 'ADMIN' && !readOnly,
+    readOnly,
+    items
+  };
 }
 
 // ── Learner / admin writes ──
@@ -270,45 +286,48 @@ export async function saveOnboardingDoc(
   if (input.notHeld && !type.allowNotHeld) {
     throw badRequest('This document must be uploaded', 'notHeld');
   }
-  const previous = await getOnboardingDoc(enrolment.id, docTypeId);
-  assertLearnerMayChange(viewer, previous);
-
   // "I don't have this" replaces any files.
   const incoming = input.notHeld ? [] : input.files;
   const prefix = apprenticeshipOnboardingKeyPrefix(enrolment.programmeId, enrolment.learnerId, enrolment.id, docTypeId);
-  const owned = new Map((previous?.files ?? []).map((f) => [f.key, f]));
-  for (const f of incoming) {
-    if (!owned.has(f.key) && !f.key.startsWith(prefix)) throw badRequest('Invalid file reference', 'files');
-    assertAllowedFile(f);
-  }
-  // NEW keys must still be a live upload issued to this learner (the clean-up job may have collected an old one).
-  const fresh = incoming.filter((f) => !owned.has(f.key)).map((f) => f.key);
-  if (fresh.length > 0) {
-    const live = new Set(
-      await filterUploadKeysInOrg(enrolment.organizationId, fresh, { learnerId: enrolment.learnerId, notRemoved: true })
-    );
-    if (fresh.some((k) => !live.has(k))) {
-      throw badRequest('This file upload has expired — please upload it again', 'files');
+
+  const { saved: doc, fileCount } = await runInTransaction(async (tx) => {
+    // Read the slot UNDER the enrolment lock, so an approval that lands meanwhile is seen (no stale-read overwrite).
+    await lockApprEnrolment(tx, enrolment.id);
+    const previous = await getOnboardingDoc(enrolment.id, docTypeId, tx);
+    assertLearnerMayChange(viewer, previous);
+    const owned = new Map((previous?.files ?? []).map((f) => [f.key, f]));
+    for (const f of incoming) {
+      if (!owned.has(f.key) && !f.key.startsWith(prefix)) throw badRequest('Invalid file reference', 'files');
+      assertAllowedFile(f);
     }
-  }
-
-  const now = new Date().toISOString();
-  const files = incoming.map(
-    (f) =>
-      owned.get(f.key) ?? {
-        key: f.key,
-        name: f.name,
-        size: f.size,
-        type: f.type,
-        uploadedBy: a.userId,
-        uploadedAt: now
+    // NEW keys must still be a live upload issued to this learner (the clean-up job may have collected an old one).
+    const fresh = incoming.filter((f) => !owned.has(f.key)).map((f) => f.key);
+    if (fresh.length > 0) {
+      const live = new Set(
+        await filterUploadKeysInOrg(enrolment.organizationId, fresh, {
+          learnerId: enrolment.learnerId,
+          notRemoved: true
+        })
+      );
+      if (fresh.some((k) => !live.has(k))) {
+        throw badRequest('This file upload has expired — please upload it again', 'files');
       }
-  );
-  const keptKeys = files.map((f) => f.key);
-  const droppedKeys = [...owned.keys()].filter((k) => !keptKeys.includes(k));
-
-  const doc = await runInTransaction(async (tx) => {
-    const saved = await upsertOnboardingDoc(
+    }
+    const now = new Date().toISOString();
+    const files = incoming.map(
+      (f) =>
+        owned.get(f.key) ?? {
+          key: f.key,
+          name: f.name,
+          size: f.size,
+          type: f.type,
+          uploadedBy: a.userId,
+          uploadedAt: now
+        }
+    );
+    const keptKeys = files.map((f) => f.key);
+    const droppedKeys = [...owned.keys()].filter((k) => !keptKeys.includes(k));
+    const row = await upsertOnboardingDoc(
       {
         organizationId: enrolment.organizationId,
         enrolmentId: enrolment.id,
@@ -323,7 +342,7 @@ export async function saveOnboardingDoc(
     );
     await markUploadsAttached(keptKeys, tx);
     await markUploadsRemoved(droppedKeys, tx);
-    return saved;
+    return { saved: row, fileCount: files.length };
   });
 
   await recordAudit({
@@ -331,7 +350,7 @@ export async function saveOnboardingDoc(
     action: 'appr.onboarding.submit',
     entityType: 'appr_onboarding_doc',
     entityId: doc.id,
-    metadata: { enrolmentId: enrolment.id, docTypeId, files: files.length, notHeld: input.notHeld }
+    metadata: { enrolmentId: enrolment.id, docTypeId, files: fileCount, notHeld: input.notHeld }
   });
   // One alert per save, to the org's admins; not when an admin did it themselves.
   if (viewer === 'LEARNER') {
@@ -352,15 +371,18 @@ export async function saveOnboardingDoc(
 export async function withdrawOnboardingDoc(actor: Actor, enrolmentId: string, docTypeId: string) {
   const { a, enrolment, viewer } = await resolveOwnerOrAdmin(actor, enrolmentId);
   await assertCarrierWritable(enrolment);
-  const doc = await getOnboardingDoc(enrolment.id, docTypeId);
-  if (!doc) throw notFound('Document');
-  assertLearnerMayChange(viewer, doc);
-  await runInTransaction(async (tx) => {
+  const doc = await runInTransaction(async (tx) => {
+    // Read the slot under the enrolment lock so a concurrent approval cannot be withdrawn from a stale read.
+    await lockApprEnrolment(tx, enrolment.id);
+    const current = await getOnboardingDoc(enrolment.id, docTypeId, tx);
+    if (!current) throw notFound('Document');
+    assertLearnerMayChange(viewer, current);
     await markUploadsRemoved(
-      doc.files.map((f) => f.key),
+      current.files.map((f) => f.key),
       tx
     );
-    await deleteOnboardingDoc(doc.id, tx);
+    await deleteOnboardingDoc(current.id, tx);
+    return current;
   });
   await recordAudit({
     actor: a,

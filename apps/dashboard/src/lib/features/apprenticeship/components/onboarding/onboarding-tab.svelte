@@ -10,7 +10,13 @@
   import FileIcon from '@lucide/svelte/icons/file';
   import UploadIcon from '@lucide/svelte/icons/upload';
   import XIcon from '@lucide/svelte/icons/x';
-  import { APPR_FEEDBACK_MAX, APPR_NOTE_MAX, APPR_ONBOARDING_STATUS_LABELS } from '@cio/utils/constants/apprenticeship';
+  import {
+    APPR_FEEDBACK_MAX,
+    APPR_NOTE_MAX,
+    APPR_ONBOARDING_STATUS_LABELS,
+    APPR_UPLOAD_MAX_BYTES
+  } from '@cio/utils/constants/apprenticeship';
+  import { ALLOWED_CONTENT_TYPES, ALLOWED_DOCUMENT_TYPES, ALLOWED_IMAGE_TYPES } from '@cio/utils/validation/constants';
   import { isOrgAdmin, isOrgTeamMember } from '$lib/utils/store/org';
   import { snackbar } from '$features/ui/snackbar/store';
   import {
@@ -20,6 +26,8 @@
     type OnboardingView
   } from '../../api/onboarding.svelte';
   import { fmtBytes, fmtDate } from '../shared/format';
+  import { resolveUploadType } from '../../utils/upload';
+  import ConfirmDialog from '../shared/confirm-dialog.svelte';
 
   // Onboarding documents for one enrolment (photo ID, NI proof…). The learner uploads (or says "I don't have this"
   // where allowed); an admin approves or sends back with a reason; a tutor sees status only (the API sends them no
@@ -29,6 +37,17 @@
     enrolmentId: string;
   }
   let { enrolmentId }: Props = $props();
+
+  // The view also says whether the viewer may approve / send back (admins on an open apprenticeship) and whether the
+  // apprenticeship is closed (withdrawn: nothing can be changed). Both come from the API, not from the org role.
+  const canReview = $derived(view?.canReview === true);
+  const readOnly = $derived(view?.readOnly === true);
+
+  const ALLOWED_UPLOAD_TYPES = new Set<string>([
+    ...ALLOWED_DOCUMENT_TYPES,
+    ...ALLOWED_IMAGE_TYPES,
+    ...ALLOWED_CONTENT_TYPES
+  ]);
 
   const role = $derived<'admin' | 'tutor' | 'learner'>($isOrgAdmin ? 'admin' : $isOrgTeamMember ? 'tutor' : 'learner');
 
@@ -99,7 +118,7 @@
   const statusLabel = (i: OnboardingItem) => (i.doc ? APPR_ONBOARDING_STATUS_LABELS[i.doc.status] : 'Not uploaded');
   // An approved slot is locked for the learner; an admin can always change it (that sends it back for review).
   const canEdit = (i: OnboardingItem) =>
-    i.type.active && (role === 'admin' || (role === 'learner' && i.doc?.status !== 'APPROVED'));
+    !readOnly && i.type.active && (role === 'admin' || (role === 'learner' && i.doc?.status !== 'APPROVED'));
   // "I don't have this" is offered while the slot holds no uploaded files.
   const offerNotHeld = (i: OnboardingItem) =>
     i.type.allowNotHeld && (!i.doc || i.doc.notHeld || i.doc.files.length === 0);
@@ -114,6 +133,7 @@
       return false;
     }
     await load(true);
+    if (loadError) errors[typeId] = `Saved, but the list could not be refreshed: ${loadError}`;
     return true;
   }
 
@@ -123,6 +143,18 @@
     input.value = '';
     if (picked.length === 0) return;
     const typeId = item.type.id;
+    // Check type and size here first so a bad file gets a clear message instead of a failed presign.
+    const problems: string[] = [];
+    for (const f of picked) {
+      if (!ALLOWED_UPLOAD_TYPES.has(resolveUploadType(f.name, f.type)))
+        problems.push(`${f.name}: this file type is not accepted (documents, images or video).`);
+      else if (f.size === 0) problems.push(`${f.name}: the file is empty.`);
+      else if (f.size > APPR_UPLOAD_MAX_BYTES) problems.push(`${f.name}: the file is too large.`);
+    }
+    if (problems.length > 0) {
+      errors[typeId] = problems.join(' ');
+      return;
+    }
     await run(typeId, async () => {
       const up = await apprOnboardingApi.presign(enrolmentId, typeId, picked);
       if (!up.ok) return up;
@@ -133,6 +165,22 @@
         learnerNote: item.doc?.learnerNote ?? null
       });
     });
+  }
+
+  // Destructive actions ask first (withdraw / remove a document, remove one file).
+  let confirming = $state<{ item: OnboardingItem; file?: OnboardingFile } | null>(null);
+  let confirmOpen = $state(false);
+  const confirmBusy = $derived(!!confirming && !!busy[confirming.item.type.id]);
+  function ask(item: OnboardingItem, file?: OnboardingFile) {
+    confirming = { item, file };
+    confirmOpen = true;
+  }
+  async function confirmed() {
+    const c = confirming;
+    if (!c) return;
+    if (c.file) await removeFile(c.item, c.file);
+    else await withdraw(c.item);
+    confirmOpen = false;
   }
 
   async function removeFile(item: OnboardingItem, file: OnboardingFile) {
@@ -175,6 +223,7 @@
       errors[typeId] = 'Say what needs fixing.';
       return;
     }
+    if (!canReview) return;
     const ok = await run(typeId, () =>
       apprOnboardingApi.review(enrolmentId, typeId, {
         decision,
@@ -210,6 +259,15 @@
 {:else if view}
   {@const v = view}
   <div class="space-y-4">
+    {#if readOnly}
+      <p class="text-xs text-(--muted-foreground)" role="status">This apprenticeship is closed — read only.</p>
+    {/if}
+    {#if loadError}
+      <p role="alert" class="text-sm text-rose-600">
+        Could not refresh: {loadError}
+        <button type="button" class="ml-1 underline" onclick={retryNow}>Try again</button>
+      </p>
+    {/if}
     <div class="flex flex-wrap items-center gap-3">
       <p class="text-sm font-medium" aria-live="polite">
         {v.counts.approved} of {v.counts.required} required documents approved
@@ -297,12 +355,12 @@
                     {#if canEdit(item)}
                       <button
                         type="button"
-                        class="text-(--muted-foreground) hover:text-(--foreground)"
+                        class="inline-flex size-11 shrink-0 items-center justify-center rounded-md text-(--muted-foreground) hover:text-(--foreground)"
                         aria-label="Remove {f.name}"
                         disabled={busy[id]}
-                        onclick={() => removeFile(item, f)}
+                        onclick={() => ask(item, f)}
                       >
-                        <XIcon size={14} />
+                        <XIcon size={16} />
                       </button>
                     {/if}
                   </li>
@@ -340,7 +398,7 @@
                   </Button>
                 {/if}
                 {#if doc}
-                  <Button type="button" variant="ghost" size="sm" disabled={busy[id]} onclick={() => withdraw(item)}>
+                  <Button type="button" variant="ghost" size="sm" disabled={busy[id]} onclick={() => ask(item)}>
                     {role === 'learner' ? 'Withdraw' : 'Remove'}
                   </Button>
                 {/if}
@@ -374,7 +432,7 @@
             </div>
           {/if}
 
-          {#if role === 'admin' && doc && item.type.active}
+          {#if canReview && doc && item.type.active}
             <div class="mt-3 space-y-2 border-t pt-3">
               <div class="flex flex-wrap items-center gap-2">
                 {#if doc.status !== 'APPROVED'}
@@ -432,3 +490,19 @@
     </ul>
   </div>
 {/if}
+
+<ConfirmDialog
+  bind:open={confirmOpen}
+  title={confirming?.file
+    ? 'Remove this file?'
+    : role === 'learner'
+      ? 'Withdraw this document?'
+      : 'Remove this document?'}
+  description={confirming?.file
+    ? `"${confirming.file.name}" will be removed from ${confirming.item.type.label}.`
+    : `Everything uploaded for ${confirming?.item.type.label ?? 'this document'} will be removed.`}
+  confirmLabel={confirming?.file ? 'Remove file' : role === 'learner' ? 'Withdraw' : 'Remove'}
+  destructive
+  busy={confirmBusy}
+  onConfirm={confirmed}
+/>

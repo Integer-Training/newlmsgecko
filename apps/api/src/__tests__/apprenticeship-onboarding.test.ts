@@ -10,6 +10,7 @@ vi.mock('@cio/db/queries/apprenticeship', () => ({
   isProgrammeTutor: vi.fn(async () => false),
   isProgrammeTutorOfLinked: vi.fn(async () => false),
   getApprEnrolment: vi.fn(),
+  getLinkedEnrolment: vi.fn(async () => null),
   countOnboardingTypes: vi.fn(async () => 3),
   insertOnboardingTypes: vi.fn(async (rows: unknown[]) => rows.map((r, i) => ({ id: `new-${i}`, ...(r as object) }))),
   listOnboardingTypes: vi.fn(async () => []),
@@ -318,6 +319,43 @@ describe('save', () => {
   it('validation needs a file unless notHeld', () => {
     expect(ZOnboardingDocSave.safeParse({ files: [], notHeld: false }).success).toBe(false);
     expect(ZOnboardingDocSave.safeParse({ files: [], notHeld: true }).success).toBe(true);
+  });
+});
+
+describe('closed apprenticeship + lock order', () => {
+  it('the view says readOnly for a withdrawn enrolment and only an admin on an open one can review', async () => {
+    expect(await getOnboarding(admin, ENR)).toMatchObject({ canReview: true, readOnly: false });
+    expect(await getOnboarding(self, ENR)).toMatchObject({ canReview: false, readOnly: false });
+    vi.mocked(q.getApprEnrolment).mockResolvedValue({ ...enrolment, withdrawnAt: '2026-05-01T00:00:00Z' } as never);
+    expect(await getOnboarding(admin, ENR)).toMatchObject({ canReview: false, readOnly: true });
+  });
+
+  it('save and withdraw read the slot only AFTER taking the enrolment lock, on the same transaction', async () => {
+    const d = doc(T1, { status: 'REJECTED' });
+    vi.mocked(q.getOnboardingDoc).mockResolvedValue(d as never);
+    await saveOnboardingDoc(self, ENR, T1, {
+      files: [{ key: d.files[0]!.key, name: 'a.pdf', size: 10, type: 'application/pdf' }],
+      notHeld: false
+    });
+    await withdrawOnboardingDoc(self, ENR, T1);
+    const locks = vi.mocked(q.lockApprEnrolment).mock.invocationCallOrder;
+    const reads = vi.mocked(q.getOnboardingDoc).mock.invocationCallOrder;
+    expect(locks).toHaveLength(2);
+    expect(reads).toHaveLength(2);
+    expect(locks[0]!).toBeLessThan(reads[0]!);
+    expect(locks[1]!).toBeLessThan(reads[1]!);
+    for (const call of vi.mocked(q.getOnboardingDoc).mock.calls) expect(call[2]).toBeDefined();
+  });
+
+  it('an approval seen under the lock stops a learner save and withdraw (409)', async () => {
+    vi.mocked(q.getOnboardingDoc).mockResolvedValue(doc(T1, { status: 'APPROVED' }) as never);
+    expect(await status(withdrawOnboardingDoc(self, ENR, T1))).toBe(409);
+    expect(q.deleteOnboardingDoc).not.toHaveBeenCalled();
+  });
+
+  it('writes on a withdrawn enrolment are refused (409)', async () => {
+    vi.mocked(q.getApprEnrolment).mockResolvedValue({ ...enrolment, withdrawnAt: '2026-05-01T00:00:00Z' } as never);
+    expect(await status(withdrawOnboardingDoc(self, ENR, T1))).toBe(409);
   });
 });
 

@@ -8,6 +8,8 @@
   import * as Table from '@cio/ui/base/table';
   import * as DropdownMenu from '@cio/ui/base/dropdown-menu';
   import * as Select from '@cio/ui/base/select';
+  import * as Dialog from '@cio/ui/base/dialog';
+  import { snackbar } from '$features/ui/snackbar/store';
   import { Search } from '@cio/ui/custom/search';
   import { Empty } from '@cio/ui/custom/empty';
   import PlusIcon from '@lucide/svelte/icons/plus';
@@ -81,10 +83,35 @@
 
   const base = $derived(`/org/${$currentOrg.siteName}/apprenticeships/programmes`);
 
-  async function toggleArchive(p: ProgrammeRow) {
+  // Archive / Restore changes what learners, tutors and pickers see, so it is confirmed first.
+  let confirmFor = $state<ProgrammeRow | null>(null);
+  let confirmOpen = $state(false);
+  let confirmError = $state('');
+
+  function askToggle(p: ProgrammeRow) {
+    confirmFor = p;
+    confirmError = '';
+    confirmOpen = true;
+  }
+
+  async function toggleArchive() {
+    const p = confirmFor;
+    if (!p || busyId) return;
     busyId = p.id;
-    await programmesApi.updateProgramme(p.id, { status: p.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE' });
-    busyId = null;
+    confirmError = '';
+    try {
+      const ok = await programmesApi.updateProgramme(p.id, { status: p.status === 'ACTIVE' ? 'ARCHIVED' : 'ACTIVE' });
+      if (ok) {
+        confirmOpen = false;
+        snackbar.success(p.status === 'ACTIVE' ? 'Programme archived' : 'Programme restored');
+      } else {
+        confirmError = 'Could not update the programme. Please try again.';
+      }
+    } catch (e) {
+      confirmError = e instanceof Error ? e.message : 'Could not update the programme.';
+    } finally {
+      busyId = null;
+    }
   }
 </script>
 
@@ -258,7 +285,7 @@
                     <div class="flex items-center justify-end gap-1 whitespace-nowrap">
                       <Button size="sm" variant="outline" href="{base}/{p.id}">Open</Button>
                       <RowMenu label="More actions for {p.title}">
-                        <DropdownMenu.Item disabled={busyId === p.id} onSelect={() => toggleArchive(p)}>
+                        <DropdownMenu.Item disabled={busyId === p.id} onSelect={() => askToggle(p)}>
                           {#if p.status === 'ACTIVE'}
                             <ArchiveIcon class="size-4" /> Archive
                           {:else}
@@ -279,3 +306,27 @@
 </Page.Root>
 
 <NewProgrammeDialog bind:open={showCreate} />
+
+<Dialog.Root bind:open={confirmOpen}>
+  <Dialog.Content class="sm:max-w-md">
+    <Dialog.Header>
+      <Dialog.Title>{confirmFor?.status === 'ACTIVE' ? 'Archive' : 'Restore'} programme?</Dialog.Title>
+      <Dialog.Description>
+        {#if confirmFor?.status === 'ACTIVE'}
+          <strong>{confirmFor.title}</strong> will no longer be offered for new apprentices and tutor assignment. It has
+          {confirmFor.learnerCount} apprentice{confirmFor.learnerCount === 1 ? '' : 's'} enrolled; existing records are kept.
+          You can restore it later.
+        {:else if confirmFor}
+          <strong>{confirmFor.title}</strong> will become active again and can be used for new apprentices and tutor assignment.
+        {/if}
+      </Dialog.Description>
+    </Dialog.Header>
+    {#if confirmError}<p class="text-sm text-red-600" role="alert">{confirmError}</p>{/if}
+    <Dialog.Footer>
+      <Button variant="outline" onclick={() => (confirmOpen = false)} disabled={!!busyId}>Cancel</Button>
+      <Button onclick={toggleArchive} loading={!!busyId}
+        >{confirmFor?.status === 'ACTIVE' ? 'Archive' : 'Restore'}</Button
+      >
+    </Dialog.Footer>
+  </Dialog.Content>
+</Dialog.Root>

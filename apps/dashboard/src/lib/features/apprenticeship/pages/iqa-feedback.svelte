@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { page as appPage } from '$app/state';
   import * as Page from '@cio/ui/base/page';
   import { Button } from '@cio/ui/base/button';
@@ -22,6 +23,11 @@
   let error = $state<string | null>(null);
   let acknowledging = $state<string | null>(null);
   let reload = $state(0);
+
+  const typeOf = (pid: string) => enrolmentsApi.programmes.find((p) => p.id === pid)?.type;
+  onMount(() => {
+    enrolmentsApi.loadOptions(true);
+  });
 
   const base = $derived(apprenticeshipsBase(appPage.url.pathname, $currentOrg.siteName));
   // Feedback still to acknowledge first, then the rest newest first.

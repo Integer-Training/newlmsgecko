@@ -46,8 +46,13 @@
   let search = $state('');
   let assignedCount = $state(0);
   let failedCount = $state(0);
+  let failedNames = $state<string[]>([]);
+  // The temporary password is shown once: the dialog cannot be dismissed until it has been copied.
+  let ack = $state(false);
+  let doneNotified = false;
   let changedProgrammes = $state(false);
 
+  const locked = $derived(!!created && step === 1 && !ack);
   const activeProgrammes = $derived((programmesApi.programmes ?? []).filter((p) => p.status === 'ACTIVE'));
   const STEPS = ['Details', 'Programmes', 'Learners'];
   const existingLabel = $derived(tutors.find((t) => t.id === existingId)?.name || 'Select a tutor');
@@ -91,6 +96,9 @@
     assignable = null;
     selectedEnrolments = [];
     assignedCount = failedCount = 0;
+    failedNames = [];
+    ack = false;
+    doneNotified = false;
     changedProgrammes = false;
   }
 
@@ -174,28 +182,49 @@
   async function assign() {
     busy = true;
     error = '';
+    assignedCount = failedCount = 0; // per run
+    failedNames = [];
     for (const id of selectedEnrolments) {
       const res = await apprTutorsApi.addNamed(id, tutorId);
       if (res.ok) assignedCount += 1;
-      else failedCount += 1;
+      else {
+        failedCount += 1;
+        const r = (assignable ?? []).find((x) => x.enrolmentId === id);
+        failedNames = [...failedNames, r?.learnerName ?? 'Unknown apprentice'];
+      }
     }
     busy = false;
-    changedProgrammes = true;
+    if (assignedCount > 0) changedProgrammes = true;
     if (failedCount > 0) snackbar.error(`${failedCount} learner${failedCount === 1 ? '' : 's'} could not be assigned`);
     step = 4;
   }
 
+  // Refresh the Tutors list once when anything changed, whichever way the dialog closes.
+  function notifyDone() {
+    if (changedProgrammes && !doneNotified) {
+      doneNotified = true;
+      ondone?.();
+    }
+  }
+
   function close() {
+    if (locked) return;
+    notifyDone();
     open = false;
   }
 
   function onOpenChange(next: boolean) {
-    if (!next && changedProgrammes) ondone?.();
+    if (!next) notifyDone();
   }
 </script>
 
 <Dialog.Root bind:open {onOpenChange}>
-  <Dialog.Content class="max-h-[90dvh] overflow-y-auto sm:max-w-lg">
+  <Dialog.Content
+    class="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
+    showCloseButton={!locked}
+    onEscapeKeyDown={(e) => locked && e.preventDefault()}
+    onInteractOutside={(e) => locked && e.preventDefault()}
+  >
     <Dialog.Header>
       <Dialog.Title>{step === 4 ? 'Tutor set up' : 'Add tutor'}</Dialog.Title>
       <Dialog.Description>
@@ -226,8 +255,12 @@
         <p class="text-xs text-(--muted-foreground)">
           Email is off, so share this password with the tutor yourself. It is shown only once.
         </p>
+        <label class="flex cursor-pointer items-center gap-2 text-sm">
+          <Checkbox checked={ack} onCheckedChange={(v) => (ack = v === true)} />
+          I've copied the password
+        </label>
         <Dialog.Footer class="mt-2">
-          <Button onclick={() => (step = 2)}>Continue to programmes</Button>
+          <Button onclick={() => (step = 2)} disabled={!ack}>Continue to programmes</Button>
         </Dialog.Footer>
       {:else}
         <div class="inline-flex w-fit rounded-md border p-0.5" role="group" aria-label="Tutor">
@@ -343,7 +376,7 @@
                   ? 'text-(--muted-foreground)'
                   : 'text-amber-700 dark:text-amber-300'}"
               >
-                {r.hasNamedTutor ? 'Has a tutor' : 'No named tutor'}
+                {r.hasNamedTutor ? 'Has another named tutor' : 'No named tutor'}
               </span>
             </label>
           {:else}
@@ -367,6 +400,9 @@
             : ''}
         </li>
       </ul>
+      {#if failedNames.length > 0}
+        <p class="text-sm text-red-600" role="alert">Could not assign: {failedNames.join(', ')}</p>
+      {/if}
       <Dialog.Footer class="mt-2">
         <Button onclick={close}>Done</Button>
       </Dialog.Footer>

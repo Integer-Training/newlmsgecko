@@ -1,7 +1,10 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import PlusIcon from '@lucide/svelte/icons/plus';
+  import { isOrgTeamMember } from '$lib/utils/store/org';
   import * as Select from '@cio/ui/base/select';
   import * as Table from '@cio/ui/base/table';
+  import { Button } from '@cio/ui/base/button';
   import { Empty } from '@cio/ui/custom/empty';
   import { APPR_EVIDENCE_STATUSES, APPR_EVIDENCE_STATUS_LABELS } from '@cio/utils/constants/apprenticeship';
   import { evidenceApi } from '../../api/evidence.svelte';
@@ -28,6 +31,7 @@
     evidenceApi.loadTypes();
   });
 
+  const staff = $derived($isOrgTeamMember === true);
   const rows = $derived(
     store.evidence.filter((e) => (status === 'all' || e.status === status) && (type === 'all' || e.typeKey === type))
   );
@@ -40,6 +44,22 @@
 </script>
 
 <div class="space-y-3">
+  <div class="flex flex-wrap items-center justify-between gap-2">
+    <div class="min-w-0">
+      {#if store.evidenceBlocked}
+        <span class="text-sm text-(--muted-foreground)">{store.blockedMessage}</span>
+      {/if}
+    </div>
+    {#if !store.evidenceBlocked}
+      <Button class="min-h-11" onclick={() => store.openNewEvidence()}>
+        <PlusIcon size={16} class="mr-1" aria-hidden="true" /> Add evidence
+      </Button>
+    {:else}
+      <Button class="min-h-11" disabled title={store.blockedMessage}>
+        <PlusIcon size={16} class="mr-1" aria-hidden="true" /> Add evidence
+      </Button>
+    {/if}
+  </div>
   <div class="flex flex-wrap items-end gap-3">
     <div class="flex flex-col gap-1">
       <span class="text-xs text-(--muted-foreground)" id="ev-f-status">Status</span>
@@ -52,7 +72,7 @@
         <Select.Content>
           <Select.Item value="all">All statuses</Select.Item>
           {#each APPR_EVIDENCE_STATUSES as s (s)}
-            <Select.Item value={s}>{s === 'ACCEPTED' ? 'Passed' : APPR_EVIDENCE_STATUS_LABELS[s]}</Select.Item>
+            <Select.Item value={s}>{APPR_EVIDENCE_STATUS_LABELS[s]}</Select.Item>
           {/each}
         </Select.Content>
       </Select.Root>
@@ -73,11 +93,23 @@
     </div>
   </div>
 
-  {#if rows.length === 0}
-    <Empty
-      title="No evidence"
-      description={store.evidence.length === 0 ? 'Nothing has been added yet.' : 'No evidence matches these filters.'}
-    />
+  {#if store.evidenceError && store.evidence.length === 0}
+    <div class="rounded-lg border border-rose-200 p-6 text-center">
+      <p role="alert" class="text-sm text-rose-600">{store.evidenceError}</p>
+      <Button variant="outline" size="sm" class="mt-3" onclick={() => store.refresh()}>Try again</Button>
+    </div>
+  {:else if rows.length === 0}
+    {#if store.evidence.length === 0}
+      <Empty title="No evidence yet" description="Add your first piece of evidence.">
+        {#if !store.evidenceBlocked}
+          <Button class="min-h-11" onclick={() => store.openNewEvidence()}>
+            <PlusIcon size={16} class="mr-1" aria-hidden="true" /> Add your first piece
+          </Button>
+        {/if}
+      </Empty>
+    {:else}
+      <Empty title="No evidence" description="No evidence matches these filters." />
+    {/if}
   {:else}
     <div class="overflow-x-auto rounded-lg border">
       <Table.Root>
@@ -91,22 +123,21 @@
             <Table.Head class="text-right">Files</Table.Head>
             <Table.Head>OTJ time</Table.Head>
             <Table.Head>Created</Table.Head>
-            <Table.Head>By</Table.Head>
-            <Table.Head>Marked by</Table.Head>
-            <Table.Head>Marked on</Table.Head>
+            {#if staff}
+              <Table.Head>By</Table.Head>
+              <Table.Head>Marked by</Table.Head>
+              <Table.Head>Marked on</Table.Head>
+            {/if}
           </Table.Row>
         </Table.Header>
         <Table.Body>
           {#each rows as e (e.id)}
-            <Table.Row class="cursor-pointer" onclick={() => store.openEvidence(e.id)}>
+            <Table.Row>
               <Table.Cell class="max-w-64 truncate font-medium">
                 <button
                   type="button"
-                  class="text-left hover:underline"
-                  onclick={(ev) => {
-                    ev.stopPropagation();
-                    store.openEvidence(e.id);
-                  }}
+                  class="min-h-11 text-left hover:underline"
+                  onclick={() => store.openEvidence(e.id)}
                 >
                   {e.title}
                 </button>
@@ -147,9 +178,11 @@
               <Table.Cell class="text-right">{e.fileCount}</Table.Cell>
               <Table.Cell>{e.includeOtj ? fmtMinutes(e.minutes) : '—'}</Table.Cell>
               <Table.Cell class="whitespace-nowrap">{fmtDate(e.createdAt)}</Table.Cell>
-              <Table.Cell>{e.createdByName ?? '—'}</Table.Cell>
-              <Table.Cell>{e.reviewedByName ?? '—'}</Table.Cell>
-              <Table.Cell class="whitespace-nowrap">{fmtDate(e.reviewedAt)}</Table.Cell>
+              {#if staff}
+                <Table.Cell>{e.createdByName ?? '—'}</Table.Cell>
+                <Table.Cell>{e.reviewedByName ?? '—'}</Table.Cell>
+                <Table.Cell class="whitespace-nowrap">{fmtDate(e.reviewedAt)}</Table.Cell>
+              {/if}
             </Table.Row>
           {/each}
         </Table.Body>

@@ -10,6 +10,12 @@
   interface Props {
     summary: OtjSummary;
     isAdmin: boolean;
+    /** Staff see the calculated figure next to a manual override. */
+    isStaff?: boolean;
+    /** The programmes the hours count towards (Diploma first, then Standard). */
+    programmes?: { type?: string | null; title: string }[];
+    /** What the normal calculation would give (staff only). */
+    calculatedMinutes?: number | null;
     onEditHours: () => void;
   }
   let { summary, isAdmin, isStaff = false, programmes = [], calculatedMinutes = null, onEditHours }: Props = $props();

@@ -142,7 +142,16 @@ export const enrolmentsRouter = new Hono()
   // The body is optional ({ scope?: 'THIS' | 'BOTH' }, default THIS).
   .post('/:id/reinstate', requireAdmin, zValidator('param', ZEnrolmentIdParam), async (c) => {
     try {
-      const body = await c.req.json().catch(() => ({}));
+      // An empty body is fine (defaults apply); a body that is present but not valid JSON is a 400.
+      const text = await c.req.text();
+      let body: unknown = {};
+      if (text.trim() !== '') {
+        try {
+          body = JSON.parse(text);
+        } catch {
+          return c.json({ success: false, error: 'Invalid JSON body' }, 400);
+        }
+      }
       const parsed = ZEnrolmentReinstate.safeParse(body ?? {});
       if (!parsed.success) return c.json({ success: false, error: 'Invalid request body' }, 400);
       const data = await reinstateEnrolment(c.get('actor') as Actor, c.req.valid('param').id, parsed.data);

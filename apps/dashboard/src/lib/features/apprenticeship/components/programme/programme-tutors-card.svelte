@@ -1,5 +1,8 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import { page as appPage } from '$app/state';
+  import { currentOrg } from '$lib/utils/store/org';
+  import { apprenticeshipsBase } from '../../utils/paths';
   import * as Dialog from '@cio/ui/base/dialog';
   import { Badge } from '@cio/ui/base/badge';
   import { Button } from '@cio/ui/base/button';
@@ -19,6 +22,7 @@
   let options = $state<ApprTutorRow[] | null>(null);
   let selected = $state<string[]>([]);
   let busy = $state(false);
+  const tutorsHref = $derived(`${apprenticeshipsBase(appPage.url.pathname, $currentOrg.siteName)}/tutors`);
 
   async function load() {
     const res = await apprTutorsAdminApi.programmeTutors(programmeId);
@@ -27,16 +31,26 @@
       error = '';
     } else error = res.error;
   }
-  onMount(load);
+  async function loadOptions() {
+    const res = await apprTutorsAdminApi.list();
+    if (res.ok) options = res.data;
+    else snackbar.error(res.error);
+  }
+  onMount(() => {
+    void load();
+    // A tutor added on the Tutors page (another tab) shows up when this window is back in front.
+    const refresh = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (options) void loadOptions();
+    };
+    window.addEventListener('focus', refresh);
+    return () => window.removeEventListener('focus', refresh);
+  });
 
   async function openPicker() {
     open = true;
     selected = (tutors ?? []).map((t) => t.id);
-    if (!options) {
-      const res = await apprTutorsAdminApi.list();
-      if (res.ok) options = res.data;
-      else snackbar.error(res.error);
-    }
+    if (!options) await loadOptions();
   }
 
   function toggle(id: string, checked: boolean) {
@@ -57,19 +71,24 @@
 
 <section class="rounded-lg border p-4" aria-labelledby="ptc-title">
   <div class="flex items-center justify-between gap-3">
-    <h2 id="ptc-title" class="text-base font-semibold">Tutors</h2>
-    <Button variant="outline" size="sm" onclick={openPicker} disabled={tutors === null}>Manage</Button>
+    <h2 id="ptc-title" class="text-base font-semibold">Programme tutors</h2>
+    <Button variant="outline" size="sm" onclick={openPicker} disabled={tutors === null}>Manage tutors</Button>
   </div>
   {#if error}
-    <p class="mt-2 text-sm text-red-600" role="alert">{error}</p>
-  {:else if tutors === null}
-    <p class="mt-2 text-sm text-(--muted-foreground)">Loading…</p>
+    <p class="mt-2 text-sm text-red-600" role="alert">
+      {error}
+      <Button variant="link" size="sm" onclick={load}>Retry</Button>
+    </p>
+  {/if}
+  {#if tutors === null}
+    {#if !error}<p class="mt-2 text-sm text-(--muted-foreground)">Loading…</p>{/if}
   {:else if tutors.length === 0}
     <p
       class="mt-2 rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-800 dark:bg-amber-500/10 dark:text-amber-300"
       role="status"
     >
-      No programme tutor — apprentices' work has no default marker
+      No programme tutor — apprentices' work has no default marker.
+      <a class="underline" href={tutorsHref}>Add one on the Tutors page</a> or use Manage tutors.
     </p>
   {:else}
     <div class="mt-2 flex flex-wrap gap-1.5">
@@ -89,7 +108,9 @@
     {#if !options}
       <p class="py-6 text-center text-sm text-(--muted-foreground)">Loading…</p>
     {:else if options.length === 0}
-      <p class="text-sm text-(--muted-foreground)">There are no tutors yet. Add one from the Tutors tab.</p>
+      <p class="text-sm text-(--muted-foreground)">
+        There are no tutors yet. <a class="underline" href={tutorsHref}>Add one on the Tutors page</a>.
+      </p>
     {:else}
       <div class="max-h-60 divide-y overflow-y-auto rounded-md border" role="group" aria-label="Tutors">
         {#each options as t (t.id)}

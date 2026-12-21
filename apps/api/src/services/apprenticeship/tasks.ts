@@ -164,14 +164,15 @@ export async function listEnrolmentTasks(actor: Actor, enrolmentId: string, now:
   const tasks = await listTasksForEnrolment(enrolment.id);
   const ids = tasks.map((t) => t.id);
   const [criteria, evidence] = await Promise.all([listTaskCriteria(ids), listEvidenceForTasks(ids)]);
-  const items = tasks.map((t) =>
-    shapeTask(
-      t,
-      criteria.filter((c) => c.taskId === t.id),
-      evidence.filter((e) => e.taskId === t.id),
-      today
-    )
-  );
+  // Group once by task id (this used to re-filter both arrays for every task).
+  const criteriaByTask = new Map<string, typeof criteria>();
+  for (const c of criteria) criteriaByTask.set(c.taskId, [...(criteriaByTask.get(c.taskId) ?? []), c]);
+  const evidenceByTask = new Map<string, typeof evidence>();
+  for (const e of evidence) {
+    if (!e.taskId) continue;
+    evidenceByTask.set(e.taskId, [...(evidenceByTask.get(e.taskId) ?? []), e]);
+  }
+  const items = tasks.map((t) => shapeTask(t, criteriaByTask.get(t.id) ?? [], evidenceByTask.get(t.id) ?? [], today));
   return {
     items,
     counts: {

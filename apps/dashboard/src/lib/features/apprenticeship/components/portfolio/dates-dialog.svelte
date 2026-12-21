@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import * as Dialog from '@cio/ui/base/dialog';
   import { Button } from '@cio/ui/base/button';
   import { Input } from '@cio/ui/base/input';
@@ -24,22 +25,33 @@
   let otjHours = $state('');
   let error = $state<string | null>(null);
 
-  // Load the current values each time the dialog opens.
+  // Seed the form once per open: a background portfolio refresh must not overwrite what the user is typing.
+  let seeded = false;
+  let submitting = false;
   $effect(() => {
-    if (!open || !targetView) return;
-    const e = targetView.enrolment;
+    if (!open) {
+      seeded = false;
+      return;
+    }
+    if (seeded || !targetView) return;
+    seeded = true;
+    untrack(seed);
+  });
+
+  function seed() {
+    const e = targetView!.enrolment;
     start = e.startDate ?? '';
     end = e.plannedEndDate ?? '';
     hoursWeek = e.contractedHoursWeek === null ? '' : String(e.contractedHoursWeek);
     otjHours =
       e.otjTargetMinutesOverride === null ? '' : String(Math.round((e.otjTargetMinutesOverride / 60) * 100) / 100);
     error = null;
-  });
+  }
 
   const valid = $derived(!!start && !!end && end >= start);
 
   async function save() {
-    if (!targetView || !valid) return;
+    if (!targetView || !valid || submitting) return;
     const e = targetView.enrolment;
     const body: EnrolmentUpdateBody = {};
     if (start !== (e.startDate ?? '')) body.startDate = start;
@@ -53,8 +65,13 @@
       return;
     }
     error = null;
-    if (await store.patchEnrolment(body, target)) open = false;
-    else error = 'Could not save. Check the dates and hours and try again.';
+    submitting = true;
+    try {
+      if (await store.patchEnrolment(body, target)) open = false;
+      else error = 'Could not save. Check the dates and hours and try again.';
+    } finally {
+      submitting = false;
+    }
   }
 </script>
 

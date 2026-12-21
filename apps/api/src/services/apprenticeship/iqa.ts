@@ -1,5 +1,5 @@
 import { AppError, ErrorCodes } from '@api/utils/errors';
-import { canAccessLearner, requireAuthed } from '@api/services/apprenticeship/access';
+import { assertCarrierWritable, canAccessLearner, requireAuthed } from '@api/services/apprenticeship/access';
 import { EVIDENCE_ENTITY, notifySafely } from '@api/services/apprenticeship/notifications';
 import { emitNotification } from '@api/services/comms/notify';
 import type { Actor } from '@cio/db/actor';
@@ -8,6 +8,7 @@ import {
   acknowledgeIqaSample,
   decideIqaSample,
   deletePendingIqaSample,
+  getApprEnrolment,
   getIqaCandidatesByIds,
   getIqaEvidenceContext,
   getIqaSample,
@@ -69,6 +70,13 @@ async function targetPctOf(organizationId: string) {
   return (await getIqaTargetPct(organizationId)) ?? APPR_IQA_TARGET_PCT_DEFAULT;
 }
 
+/** IQA writes on a withdrawn (closed) apprenticeship are refused with a 409; an unknown enrolment fails closed (404). */
+async function assertSampleEnrolmentWritable(enrolmentId: string | null | undefined) {
+  const enrolment = enrolmentId ? await getApprEnrolment(enrolmentId) : null;
+  if (!enrolment) throw notFound('Learner portfolio');
+  await assertCarrierWritable(enrolment);
+}
+
 const pctOf = (sampled: number, accepted: number) => (accepted > 0 ? Math.round((sampled / accepted) * 100) : 0);
 
 // ── Reads ──
@@ -124,6 +132,7 @@ export async function createIqaSample(actor: Actor, input: IqaSampleCreateInput)
   }
   if (!ctx.reviewedBy) throw badRequest('This evidence has no assessor to sample', 'evidenceId');
   if (!ctx.enrolmentId) throw notFound('Learner portfolio');
+  await assertSampleEnrolmentWritable(ctx.enrolmentId);
 
   const row = await insertIqaSample({
     organizationId: a.orgId,
@@ -232,6 +241,7 @@ async function loadSample(a: AuthedActor, sampleId: string) {
 export async function decideIqaSampleOutcome(actor: Actor, sampleId: string, input: IqaDecideInput) {
   const a = assertAdmin(actor);
   const sample = await loadSample(a, sampleId);
+  await assertSampleEnrolmentWritable(sample.enrolmentId);
   const expected = { outcome: input.expectedOutcome, decidedAt: input.expectedDecidedAt ?? undefined };
   const updated = await decideIqaSample(sample.id, expected, {
     outcome: input.outcome,
@@ -276,6 +286,7 @@ export async function acknowledgeIqaOutcome(actor: Actor, sampleId: string, inpu
 export async function deleteIqaSample(actor: Actor, sampleId: string) {
   const a = assertAdmin(actor);
   const sample = await loadSample(a, sampleId);
+  await assertSampleEnrolmentWritable(sample.enrolmentId);
   if (sample.outcome !== 'PENDING') throw conflict('Only a sample with no outcome yet can be removed');
   const removed = await deletePendingIqaSample(sample.id);
   if (!removed) throw conflict('This sample changed — reload');

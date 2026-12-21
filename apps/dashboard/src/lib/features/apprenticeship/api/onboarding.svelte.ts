@@ -52,6 +52,10 @@ export interface OnboardingView {
   complete: boolean;
   counts: { required: number; approved: number; submitted: number; rejected: number };
   canSeeFiles: boolean;
+  /** Staff who may approve / reject (from the API, not the org role store). */
+  canReview: boolean;
+  /** The apprenticeship is closed (withdrawn): every write is refused. */
+  readOnly: boolean;
   items: OnboardingItem[];
 }
 

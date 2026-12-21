@@ -71,7 +71,7 @@
   const signers = (r: ReviewItem) =>
     [
       { role: 'Tutor', name: r.tutorSignedName, at: r.tutorSignedAt },
-      { role: 'Learner', name: r.learnerSignedName, at: r.learnerSignedAt },
+      { role: 'Apprentice', name: r.learnerSignedName, at: r.learnerSignedAt },
       { role: 'Employer', name: r.employerSignedName, at: r.employerSignedAt }
     ].filter((s) => s.name || s.at);
 

@@ -281,7 +281,7 @@
   <div class="space-y-1">
     <p class="text-sm font-medium" id="ev-crit-label">Criteria (optional)</p>
     <p class="text-xs text-(--muted-foreground)">Not sure? Leave blank — your tutor will map it.</p>
-    <CriteriaPicker {tree} bind:selected={criterionIds} {metIds} idPrefix="form-crit" />
+    <CriteriaPicker {tree} bind:selected={criterionIds} {metIds} clearable idPrefix="form-crit" />
   </div>
 
   <div class="space-y-2">

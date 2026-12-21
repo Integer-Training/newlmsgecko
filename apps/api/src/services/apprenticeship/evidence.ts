@@ -396,12 +396,16 @@ export async function listCriterionEvidence(actor: Actor, criterionId: string, e
 }
 
 /** The marking queue: ADMIN → the org; TUTOR → allocated learners only (joined in the query). */
-export async function listToMarkQueue(actor: Actor, query: { programmeId?: string; page: number; pageSize: number }) {
+export async function listToMarkQueue(
+  actor: Actor,
+  query: { programmeId?: string; type?: 'DIPLOMA' | 'STANDARD'; page: number; pageSize: number }
+) {
   const a = assertStaff(actor);
   const rows = await listToMark(
     {
       organizationId: a.orgId,
       programmeId: query.programmeId,
+      type: query.type,
       restrictToTutorId: a.role === 'TUTOR' ? a.userId : undefined
     },
     { limit: query.pageSize, offset: (query.page - 1) * query.pageSize }
@@ -884,7 +888,9 @@ export async function addEvidenceNote(actor: Actor, evidenceId: string, input: E
   const evidence = await loadEvidenceForActor(actor, evidenceId);
   // Once at end-point assessment the apprentice can no longer add notes to their evidence either.
   const noteEnrolment = await getApprEnrolmentByProgrammeLearner(evidence.programmeId, evidence.learnerId);
-  if (noteEnrolment) await assertEnrolmentWritable(noteEnrolment);
+  // Fail closed: with no enrolment the writable / end-point checks cannot run, so refuse rather than skip them.
+  if (!noteEnrolment) throw new AppError('Learner portfolio not found', ErrorCodes.NOT_FOUND, 404);
+  await assertEnrolmentWritable(noteEnrolment);
   await assertLearnerMayAddEvidence(actor, noteEnrolment);
   // A note changes no progress value, so there is no recompute — the transaction is just the client handle.
   const note = await runInTransaction((tx) =>

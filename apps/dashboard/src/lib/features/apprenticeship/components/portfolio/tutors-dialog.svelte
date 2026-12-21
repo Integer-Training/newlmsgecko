@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import * as Dialog from '@cio/ui/base/dialog';
   import * as Select from '@cio/ui/base/select';
   import { Button } from '@cio/ui/base/button';
@@ -23,8 +24,9 @@
   let addId = $state('');
   let confirmRemove = $state<string | null>(null);
 
+  // Load once per open: load() reads enrolmentsApi state, which must not re-trigger this effect.
   $effect(() => {
-    if (open) load();
+    if (open) untrack(() => void load());
   });
 
   async function load() {

@@ -24,7 +24,8 @@
   const STATUS_LABELS: Record<TaskPlanStatus, string> = { ACTIVE: 'Active', ARCHIVED: 'Archived' };
 
   let plans = $state<TaskPlanListItem[] | null>(null);
-  let programmes = $state<{ id: string; title: string; type?: string }[]>([]);
+  let programmes = $state<{ id: string; title: string; type?: string; status?: string }[]>([]);
+  let programmesError = $state<string | null>(null);
   let loadError = $state<string | null>(null);
   let search = $state('');
   let statusFilter = $state<TaskPlanStatus>('ACTIVE');
@@ -40,17 +41,19 @@
 
   onMount(async () => {
     load();
-    const res = await call<{ id: string; title: string; type?: string }[]>(() =>
-      classroomio.apprenticeship.programmes.$get({ query: { status: 'ACTIVE' } })
+    // Every programme (archived too): plans of an archived programme must stay filterable.
+    const res = await call<{ id: string; title: string; type?: string; status?: string }[]>(() =>
+      classroomio.apprenticeship.programmes.$get({ query: { status: 'ALL', type: 'ALL' } })
     );
-    if (res.ok) programmes = res.data.map((p) => ({ id: p.id, title: p.title, type: p.type }));
+    if (res.ok) programmes = res.data.map((p) => ({ id: p.id, title: p.title, type: p.type, status: p.status }));
+    else programmesError = res.error;
   });
 
-  const programmeLabel = $derived(
-    programmeFilter === ANY
-      ? 'All programmes'
-      : (programmes.find((p) => p.id === programmeFilter)?.title ?? 'Programme')
-  );
+  const programmeName = (id: string) => {
+    const p = programmes.find((x) => x.id === id);
+    return p ? `${p.title}${p.status === 'ARCHIVED' ? ' (archived)' : ''}` : 'Programme';
+  };
+  const programmeLabel = $derived(programmeFilter === ANY ? 'All programmes' : programmeName(programmeFilter));
 
   const filtered = $derived.by(() => {
     const q = search.trim().toLowerCase();
@@ -88,6 +91,15 @@
 
   <Page.Body>
     {#snippet child()}
+      {#if programmesError}
+        <p class="mb-2 text-sm text-red-600" role="alert">Could not load the programme filter: {programmesError}</p>
+      {/if}
+      {#if loadError && plans}
+        <p class="mb-2 text-sm text-red-600" role="alert">
+          {loadError}
+          <Button variant="link" size="sm" onclick={load}>Try again</Button>
+        </p>
+      {/if}
       <div class="mb-4 flex flex-wrap items-end gap-3">
         <div class="flex flex-col gap-1">
           <span class="text-xs text-(--muted-foreground)">Programme</span>
@@ -98,7 +110,7 @@
             <Select.Content>
               <Select.Item value={ANY}>All programmes</Select.Item>
               {#each programmes as p (p.id)}
-                <Select.Item value={p.id}>{p.title}</Select.Item>
+                <Select.Item value={p.id}>{programmeName(p.id)}</Select.Item>
               {/each}
             </Select.Content>
           </Select.Root>

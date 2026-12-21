@@ -24,6 +24,9 @@ export async function getApprEvidence(evidenceId: string, client: DbOrTxClient =
  * The Evidence tab of one learner: one statement, type label + creator name joined. `programmeIds` is the enrolment's
  * programme, plus its linked counterpart's for a Diploma + Standard pair (evidence homed on either half is listed).
  */
+/** Hard cap on one learner's evidence list (newest first): a runaway portfolio never loads unbounded. */
+export const APPR_EVIDENCE_LIST_CAP = 500;
+
 export async function listEvidenceForLearner(
   organizationId: string,
   programmeIds: string[],
@@ -67,7 +70,8 @@ export async function listEvidenceForLearner(
     )
     .leftJoin(schema.profile, eq(schema.profile.id, ev.createdBy))
     .where(and(...conditions))
-    .orderBy(desc(ev.createdAt));
+    .orderBy(desc(ev.createdAt))
+    .limit(APPR_EVIDENCE_LIST_CAP);
 }
 
 /**
@@ -290,6 +294,8 @@ export async function countTasksForCriterion(enrolmentIds: string[], criterionId
 export interface ToMarkScope {
   organizationId: string;
   programmeId?: string;
+  /** Programme type (Diploma / Standard) of the evidence's home programme. */
+  type?: 'DIPLOMA' | 'STANDARD';
   /** TUTOR actor: only rows this tutor reaches (named tutor or programme tutor). */
   restrictToTutorId?: string;
 }
@@ -325,6 +331,7 @@ export async function listToMark(
       )
     );
   }
+  if (scope.type) conditions.push(eq(schema.apprProgramme.type, scope.type));
   if (scope.restrictToTutorId) {
     conditions.push(
       tutorReachInSql('"appr_evidence"."learner_id"', '"appr_evidence"."programme_id"', scope.restrictToTutorId)

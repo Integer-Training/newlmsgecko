@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { goto } from '$app/navigation';
   import * as Page from '@cio/ui/base/page';
   import { Button } from '@cio/ui/base/button';
@@ -59,19 +59,27 @@
 
   // Latest feedback: the newest note on the most recently created reviewed (accepted / referred) evidence.
   let feedback = $state<{ title: string; note: EvidenceNote } | null>(null);
-  $effect(() => {
-    const latest = [...store.evidence]
+  const latestReviewed = $derived(
+    [...store.evidence]
       .filter((e) => e.status !== 'SUBMITTED')
-      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-    if (!latest) {
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0] ?? null
+  );
+  const latestId = $derived(latestReviewed?.id ?? null);
+  $effect(() => {
+    const id = latestId;
+    if (!id) {
       feedback = null;
       return;
     }
+    const title = untrack(() => latestReviewed?.title ?? '');
     let cancelled = false;
-    evidenceApi.detail(latest.id).then((res) => {
+    evidenceApi.detail(id).then((res) => {
       if (cancelled || !res.ok) return;
-      const note = [...res.data.notes].sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
-      feedback = note ? { title: latest.title, note } : null;
+      // Same rule as the evidence review: the latest GENERAL note by someone other than the learner.
+      const note = [...res.data.notes]
+        .filter((n) => n.kind === 'GENERAL' && n.authorId !== res.data.evidence.learnerId)
+        .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
+      feedback = note ? { title, note } : null;
     });
     return () => {
       cancelled = true;
@@ -299,7 +307,10 @@
                   </span>
                 {/if}
               </div>
-              {#if referred.length === 0}
+              {#if store.evidenceError && store.evidence.length === 0}
+                <p role="alert" class="text-sm text-rose-600">{store.evidenceError}</p>
+                <Button variant="outline" size="sm" onclick={() => store.refresh()}>Try again</Button>
+              {:else if referred.length === 0}
                 <p class="text-sm text-(--muted-foreground)">Nothing has been referred back to you.</p>
               {:else}
                 <ul class="divide-y text-sm">

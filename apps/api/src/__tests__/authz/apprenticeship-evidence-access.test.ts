@@ -759,6 +759,12 @@ describe('at end-point assessment (gateway confirmed) the apprentice can no long
     expect((await call(EVIDENCE_ROUTES[9], 'admin')).status).toBe(201);
   });
 
+  it('a note on evidence whose enrolment cannot be found fails closed (404), nothing written', async () => {
+    vi.mocked(q.getApprEnrolmentByProgrammeLearner).mockResolvedValue(null as never);
+    expect((await call(EVIDENCE_ROUTES[9], 'admin')).status).toBe(404);
+    expect(q.insertEvidenceNote).not.toHaveBeenCalled();
+  });
+
   it('re-checks the lock INSIDE the transaction: a gateway confirmed after the first read still refuses the write', async () => {
     // first read says open, but under the row lock the enrolment is already at gateway
     vi.mocked(q.getApprEnrolment).mockResolvedValue(ENROLMENT as never);
