@@ -222,7 +222,7 @@
   <Dialog.Content
     class="max-h-[90dvh] overflow-y-auto sm:max-w-lg"
     showCloseButton={!locked}
-    onEscapeKeyDown={(e) => locked && e.preventDefault()}
+    onEscapeKeydown={(e) => locked && e.preventDefault()}
     onInteractOutside={(e) => locked && e.preventDefault()}
   >
     <Dialog.Header>

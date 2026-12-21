@@ -30,6 +30,8 @@ export interface ApprIqaSampleView {
   enrolmentId: string;
   programmeId: string;
   programmeTitle: string;
+  /** DIPLOMA | STANDARD — lets screens show the type chip without the admin-only options list. */
+  programmeType?: string;
   learnerId: string;
   learnerName: string | null;
   assessorId: string | null;
@@ -51,6 +53,7 @@ function sampleViewSql(where: SQL) {
       s.created_at as "createdAt", s.decided_at as "decidedAt", s.acknowledged_at as "acknowledgedAt",
       s.evidence_id as "evidenceId", e.title as "evidenceTitle", e.status as "evidenceStatus", e.type_key as "evidenceTypeKey",
       s.enrolment_id as "enrolmentId", e.programme_id as "programmeId", pr.title as "programmeTitle",
+      pr.type as "programmeType",
       e.learner_id as "learnerId", ${nameOf('e.learner_id')} as "learnerName",
       s.assessor_id as "assessorId", ${nameOf('s.assessor_id')} as "assessorName",
       ${nameOf('s.sampled_by')} as "sampledByName", ${nameOf('s.decided_by')} as "decidedByName"

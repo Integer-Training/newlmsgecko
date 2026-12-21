@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
   import { page as appPage } from '$app/state';
   import * as Page from '@cio/ui/base/page';
   import { Button } from '@cio/ui/base/button';
@@ -11,7 +10,6 @@
   import { apprIqaApi, type IqaSample } from '../api/iqa.svelte';
   import EvidenceStatusChip from '../components/shared/evidence-status-chip.svelte';
   import ProgrammeTypeChip from '../components/shared/programme-type-chip.svelte';
-  import { enrolmentsApi } from '../api/enrolments.svelte';
   import IqaOutcomeChip from '../components/shared/iqa-outcome-chip.svelte';
   import { fmtDate } from '../components/shared/format';
 
@@ -23,11 +21,6 @@
   let error = $state<string | null>(null);
   let acknowledging = $state<string | null>(null);
   let reload = $state(0);
-
-  const typeOf = (pid: string) => enrolmentsApi.programmes.find((p) => p.id === pid)?.type;
-  onMount(() => {
-    enrolmentsApi.loadOptions(true);
-  });
 
   const base = $derived(apprenticeshipsBase(appPage.url.pathname, $currentOrg.siteName));
   // Feedback still to acknowledge first, then the rest newest first.
@@ -98,7 +91,7 @@
                   <p class="font-medium">{s.evidenceTitle}</p>
                   <p class="text-sm text-(--muted-foreground)">
                     {s.learnerName ?? 'Learner'} · {s.programmeTitle}
-                    {#if typeOf(s.programmeId)}<ProgrammeTypeChip type={typeOf(s.programmeId)!} />{/if}
+                    {#if s.programmeType}<ProgrammeTypeChip type={s.programmeType} />{/if}
                   </p>
                 </div>
                 <div class="flex items-center gap-2">

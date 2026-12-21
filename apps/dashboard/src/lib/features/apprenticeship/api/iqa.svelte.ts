@@ -21,6 +21,8 @@ export interface IqaSample {
   enrolmentId: string;
   programmeId: string;
   programmeTitle: string;
+  /** DIPLOMA | STANDARD. */
+  programmeType?: string;
   learnerId: string;
   learnerName: string | null;
   assessorId: string;
